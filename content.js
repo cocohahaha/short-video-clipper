@@ -3,11 +3,12 @@
   if (globalThis.__clipContent) return;
   globalThis.__clipContent = true;
   const C = ClipCore;
-  let fromPage = {key: '', media: []};
+  let fromPage = {key: '', media: []}, answered = () => {};
 
   window.addEventListener('message', event => {
     if (event.source === window && event.data?.clip === 'media' && Array.isArray(event.data.media)) {
-      fromPage = {key: event.data.key, media: event.data.media.slice(0, 64)};
+      fromPage = {key: event.data.key, media: event.data.media.slice(0, 500)};
+      answered();
     }
   });
 
@@ -47,6 +48,19 @@
     return {found, missing: missing.slice(0, 5)};
   }
 
+  // Instagram story URLs often name only the reel. The viewer shows the open item's time,
+  // centred above the video; neighbouring reels show theirs off to the sides.
+  function instagramStory(info, media) {
+    if (info.id) return media;
+    let taken, distance = Infinity;
+    for (const time of document.querySelectorAll('time[datetime]')) {
+      const r = time.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - innerWidth / 2);
+      if (r.width && d < distance) { distance = d; taken = Date.parse(time.getAttribute('datetime')) / 1000; }
+    }
+    const open = media.filter(m => m.taken === taken);
+    return open.length ? open : media;
+  }
+
   // Any other page: its <video> elements, then video metadata.
   function pageVideos() {
     const found = [];
@@ -74,21 +88,27 @@
     const info = C.pageInfo(location.href);
     if (!info) return {media: [], missing: []};
     const page = fromPage.key !== info.key ? [] : fromPage.media.map(m => ({
-      owner: /^\d+$/.test(m?.owner) ? m.owner : '', index: m?.index, variants: C.variants(m?.variants, info.platform)}));
+      owner: /^\d+$/.test(m?.owner) ? m.owner : '', index: m?.index, taken: Number(m?.taken) || 0, variants: C.variants(m?.variants, info.platform)}));
     let media, missing = [];
     if (info.platform === 'x') media = xVideos(info, page);
     else if (info.platform === 'linkedin') ({found: media, missing} = linkedInVideos(info, page));
+    else if (info.reel) media = instagramStory(info, page);
     else media = page.some(m => m.variants.length) ? page : pageVideos();
     const seen = new Set();
     media = media.map(m => ({owner: m.owner || '', variants: m.variants.filter(v => !seen.has(v.url) && seen.add(v.url))}))
       .filter(m => m.variants.length).slice(0, 16);
-    return {platform: info.platform, id: info.id, host: info.host, media, missing};
+    return {platform: info.platform, id: info.id, reel: info.reel, host: info.host, media, missing};
   }
 
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (message?.type !== 'snapshot') return;
-    window.postMessage({clip: 'request'}, location.origin);
-    setTimeout(() => reply(snapshot()), 150); // page.js answers the request first
+    // page.js answers first. It does not run on other sites.
+    new Promise(resolve => {
+      if (C.pageInfo(location.href)?.platform === 'web') return resolve();
+      answered = resolve;
+      setTimeout(resolve, 3000);
+      window.postMessage({clip: 'request'}, location.origin);
+    }).then(() => reply(snapshot()));
     return true;
   });
 })();

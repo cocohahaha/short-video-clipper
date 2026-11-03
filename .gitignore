@@ -25,3 +25,5 @@ Pods/
 *.app
 *.ipa
 *.crx
+# local tests, not part of the extension
+tests/

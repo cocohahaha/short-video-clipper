@@ -52,7 +52,7 @@ async function scan() {
     await chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['core.js', 'content.js']});
     const page = await chrome.tabs.sendMessage(tab.id, {type: 'snapshot'});
     const media = [...page.media, ...(await Promise.all(page.missing.map(linkedInPublic))).flat()];
-    const prefix = page.platform === 'web' ? page.host : page.platform;
+    const prefix = [page.platform === 'web' ? page.host : page.platform, page.reel?.replace(':', '-')].filter(Boolean).join('-');
     videos = media.map((m, i) => ({...m, name: `${prefix}-${m.owner || page.id || 'video'}${media.length > 1 && !m.owner ? '-' + (i + 1) : ''}`}));
     if (!videos.length) throw Error('没有找到可保存的视频文件。请让视频出现在屏幕中并播放几秒，再重新检测。分段流、直播和加密视频无法保存。');
     $('media').replaceChildren(...videos.map((v, i) => new Option(`视频 ${i + 1}`, i)));

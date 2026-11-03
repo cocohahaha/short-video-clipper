@@ -1,6 +1,6 @@
 # Short Video Clipper
 
-Chrome 扩展，把网页上的视频保存为文件。支持 X、LinkedIn、Instagram、TikTok 和普通网页。
+Chrome 扩展，把网页上的视频保存为文件。支持 X、LinkedIn、Instagram（含快拍和精选快拍）、TikTok 和普通网页。
 
 ## 安装
 

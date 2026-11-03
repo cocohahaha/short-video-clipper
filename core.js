@@ -13,19 +13,26 @@
   const number = value => { const n = Number(value); return Number.isFinite(n) && n > 0 ? Math.round(n) : 0; };
   const list = value => Array.isArray(value) ? value : [];
 
-  // Platform of a page and, on single-post pages, the post ID.
+  // Platform of a page and, on single-post pages, the post ID. Instagram story pages also name
+  // their reel: the user, or the highlight. Their ID is the open item, when the URL gives it.
   function pageInfo(href) {
     try {
       const u = new URL(href);
       if (!/^https?:$/.test(u.protocol)) return null;
       const host = u.hostname.replace(/^www\./, ''), path = decodeURIComponent(u.pathname);
-      let platform = 'web', id;
+      let platform = 'web', id, reel;
       if (host === 'x.com' || host === 'twitter.com') { platform = 'x'; id = path.match(/^\/(?:[^/]+\/status|i\/web\/status)\/(\d+)/)?.[1]; }
-      else if (host === 'instagram.com') { platform = 'instagram'; id = path.match(/^\/(?:p|reels?)\/([\w-]+)/)?.[1]; }
+      else if (host === 'instagram.com') {
+        platform = 'instagram';
+        const story = path.match(/^\/stories\/([\w.]+)\/(\d*)/);
+        if (story?.[1] === 'highlights') reel = 'highlight:' + story[2];
+        else if (story) [, reel, id] = story;
+        else id = path.match(/^\/(?:p|reels?)\/([\w-]+)/)?.[1];
+      }
       else if (host === 'tiktok.com') { platform = 'tiktok'; id = path.match(/^\/@[^/]+\/video\/(\d+)/)?.[1]; }
       else if (host === 'linkedin.com') { platform = 'linkedin'; id = path.match(/^\/feed\/update\/urn:li:activity:(\d+)/)?.[1] || path.match(/^\/posts\/[^/]+-activity-(\d+)/)?.[1]; }
       if (platform !== 'web') u.hash = '';
-      return {platform, id: id || '', key: u.href, host: u.hostname};
+      return {platform, id: id || '', reel: reel || '', key: u.href, host: u.hostname};
     } catch { return null; }
   }
 
@@ -91,18 +98,26 @@
     return [...found.values()];
   }
 
-  function extractInstagram(data, code) {
+  // Posts by shortcode, story items by pk. A story URL without an item opens the whole reel; its
+  // items carry their pk and time so content.js can pick the one on screen.
+  function extractInstagram(data, {id, reel}) {
     const found = new Map();
-    function add(node, index) {
+    function add(node, index, story) {
       if (!node || typeof node !== 'object') return;
       const width = node.original_width || node.dimensions?.width, height = node.original_height || node.dimensions?.height;
       const raw = list(node.video_versions).map(v => ({width, height, ...v, type: 'video/mp4'}));
       if (typeof node.video_url === 'string') raw.push({url: node.video_url, type: 'video/mp4', width, height});
       const vv = variants(raw, 'instagram'), key = `instagram:${node.id || node.pk || index}`;
-      if (vv.length) found.set(key, {key, variants: vv});
+      if (vv.length) found.set(key, {key, variants: vv, ...(story && {owner: String(node.pk || ''), taken: number(node.taken_at)})});
     }
     visit(data, node => {
-      if (String(node.shortcode || node.code || '') !== code) return;
+      if (!id) {
+        const highlight = String(node.id).startsWith('highlight:'); // highlights also name their user
+        const own = 'reel_type' in node && (highlight ? node.id === reel : node.user?.username === reel);
+        if (own) list(node.items).slice(0, 100).forEach((m, i) => add(m, i, true));
+        return;
+      }
+      if (![node.shortcode, node.code, node.pk].some(value => value != null && String(value) === id)) return;
       add(node, 0);
       list(node.carousel_media).slice(0, 16).forEach((m, i) => add(m, i + 1));
       list(node.edge_sidecar_to_children?.edges).slice(0, 16).forEach((e, i) => add(e?.node, i + 1));
@@ -136,7 +151,7 @@
   // Videos in page JSON (X, Instagram, TikTok). On a single-post page, only that post's videos.
   function extract(data, info) {
     if (info.platform === 'x') return extractX(data).filter(m => !info.id || m.owner === info.id);
-    if (info.platform === 'instagram' && info.id) return extractInstagram(data, info.id);
+    if (info.platform === 'instagram' && (info.id || info.reel)) return extractInstagram(data, info);
     if (info.platform === 'tiktok' && info.id) return extractTikTok(data, info.id);
     return [];
   }

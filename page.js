@@ -4,24 +4,23 @@
   const C = globalThis.ClipCore, start = C?.pageInfo(location.href);
   if (!start || start.platform === 'web' || globalThis.__clipPage) return;
   globalThis.__clipPage = true;
-  const LIMIT = 5 * 1024 * 1024;
+  const LIMIT = 5 * 1024 * 1024, KEEP = 20 * 1024 * 1024, VIDEO = /video_versions|video_url|video_info|playAddr|play_addr/;
   const API = {x: ['x.com', 'twitter.com'], instagram: ['instagram.com'], tiktok: ['tiktok.com']};
-  let cacheKey = '', cache = new Map();
-
-  function remember(data, info) {
-    if (info.key !== C.pageInfo(location.href)?.key) return; // the user has already moved on
-    if (info.key !== cacheKey) { cacheKey = info.key; cache = new Map(); }
-    try { for (const m of C.extract(data, info)) cache.set(m.key, m); } catch {}
-    while (cache.size > 64) cache.delete(cache.keys().next().value);
+  // Responses that mention video, oldest first. Sites load posts and stories before they open,
+  // so responses are kept across in-site navigation and searched when the popup asks.
+  const kept = [];
+  let size = 0;
+  function keep(text) {
+    if (typeof text !== 'string' || text.length > LIMIT || !VIDEO.test(text)) return;
+    kept.push(text);
+    for (size += text.length; size > KEEP;) size -= kept.shift().length;
   }
-  function rememberText(text, info) {
-    if (typeof text === 'string' && text.length <= LIMIT) try { remember(JSON.parse(text), info); } catch {}
-  }
-  function watched(url, info, type) {
-    if (!/json/i.test(type || '')) return false;
+  // Instagram sends its JSON as text/javascript.
+  function watched(url, type) {
+    if (!/json|javascript/i.test(type || '')) return false;
     try {
       const host = new URL(url).hostname;
-      return API[info.platform].some(domain => host === domain || host.endsWith('.' + domain));
+      return API[start.platform].some(domain => host === domain || host.endsWith('.' + domain));
     } catch { return false; }
   }
 
@@ -29,19 +28,18 @@
   if (API[start.platform]) {
     const pageFetch = window.fetch;
     window.fetch = function (...args) {
-      const info = C.pageInfo(location.href), request = pageFetch.apply(this, args);
+      const request = pageFetch.apply(this, args);
       request.then(response => {
-        if (watched(response.url, info, response.headers.get('content-type'))) return response.clone().text().then(text => rememberText(text, info));
+        if (watched(response.url, response.headers.get('content-type'))) return response.clone().text().then(keep);
       }).catch(() => {});
       return request;
     };
     const pageSend = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.send = function (...args) {
-      const info = C.pageInfo(location.href);
       this.addEventListener('load', () => {
-        if (!watched(this.responseURL, info, this.getResponseHeader('content-type'))) return;
-        if (this.responseType === 'json') remember(this.response, info);
-        else if (!this.responseType || this.responseType === 'text') rememberText(this.responseText, info);
+        if (!watched(this.responseURL, this.getResponseHeader('content-type'))) return;
+        if (this.responseType === 'json') keep(JSON.stringify(this.response));
+        else if (!this.responseType || this.responseType === 'text') keep(this.responseText);
       }, {once: true});
       return pageSend.apply(this, args);
     };
@@ -69,11 +67,17 @@
     if (event.source !== window || event.data?.clip !== 'request') return;
     const info = C.pageInfo(location.href);
     if (!info) return;
-    // Instagram and TikTok embed the first post's data in the HTML.
-    if (info.platform === 'instagram' || info.platform === 'tiktok') {
-      for (const script of [...document.querySelectorAll('script[type="application/json"], script[type="application/ld+json"]')].slice(0, 100)) rememberText(script.textContent, info);
+    let media = [];
+    if (info.platform === 'linkedin') media = linkedInPlayers();
+    else {
+      // Instagram and TikTok embed the first page's data in the HTML; later responses win.
+      const embedded = info.platform === 'x' ? [] : [...document.querySelectorAll('script[type="application/json"], script[type="application/ld+json"]')].slice(0, 100).map(s => s.textContent);
+      const found = new Map();
+      for (const text of [...embedded.filter(text => VIDEO.test(text)), ...kept]) {
+        try { for (const m of C.extract(JSON.parse(text.replace(/^for \(;;\);/, '')), info)) found.set(m.key, m); } catch {}
+      }
+      media = [...found.values()].slice(-500);
     }
-    const media = info.platform === 'linkedin' ? linkedInPlayers() : cacheKey === info.key ? [...cache.values()] : [];
     window.postMessage({clip: 'media', key: info.key, media}, location.origin);
   });
 })();
