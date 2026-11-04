@@ -52,7 +52,7 @@ async function youtube(info) {
     reply = await chrome.runtime.sendNativeMessage(C.HELPER.name, {cmd: 'info', url: info.key});
   } catch (e) {
     $('help').hidden = false;
-    throw Error(/not found|forbidden/i.test(e.message) ? '保存 YouTube 视频需要先在电脑上安装本地助手，装一次即可。' : `本地助手没有响应：${e.message}`);
+    throw Error(/not found|forbidden/i.test(e.message) ? '保存 YouTube 视频需要先在电脑上安装本地助手，装一次即可。' : `本地助手没有正常运行，请重新运行安装程序。原因：${e.message}`);
   }
   if ((reply?.version || 0) < C.HELPER.version) { $('help').hidden = false; throw Error('本地助手版本过旧，请重新运行安装程序。'); }
   if (!reply.ok) throw Error(C.youtubeError(reply.error));
@@ -145,7 +145,10 @@ $('media').addEventListener('change', showVideo);
 $('quality').addEventListener('change', () => { $('ext').textContent = '.' + version().ext; });
 $('rescan').addEventListener('click', scan);
 $('cancel').addEventListener('click', () => chrome.runtime.sendMessage({type: 'youtube-cancel', id: watching}).catch(() => {}));
-$('reveal').addEventListener('click', async () => chrome.runtime.sendNativeMessage(C.HELPER.name, {cmd: 'reveal', file: (await saved())?.file}).catch(() => {}));
+$('reveal').addEventListener('click', async () => {
+  const reply = await chrome.runtime.sendNativeMessage(C.HELPER.name, {cmd: 'reveal', file: (await saved())?.file}).catch(() => null);
+  if (!reply?.ok) say('没有找到这个文件，可能已被移动或删除。');
+});
 $('help').addEventListener('click', () => chrome.tabs.create({url: HELP}));
 chrome.storage.session.onChanged.addListener(changes => { if (watching && changes.youtube) show(changes.youtube.newValue?.[watching]); });
 $('reveal').textContent = /mac/i.test(navigator.userAgentData?.platform || navigator.platform) ? '在访达中显示' : '在文件夹中显示';

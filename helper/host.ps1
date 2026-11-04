@@ -3,7 +3,7 @@
 # those of host.pl: info {url} -> formats; save {url, format, ext, name} -> progress ... done |
 # error, cancel while saving; reveal {file}.
 $ErrorActionPreference = 'Stop'
-$Version = 1
+$Version = 2
 $Dir = $PSScriptRoot
 # The SVC_ variables are for tests.
 $YtDlp = if ($env:SVC_YTDLP) { $env:SVC_YTDLP } else { Join-Path $Dir 'yt-dlp.exe' }
@@ -16,7 +16,7 @@ $Base = @('--no-config', '--no-update', '--no-playlist', '--encoding', 'utf-8', 
 $Utf8 = New-Object Text.UTF8Encoding $false
 $In = [Console]::OpenStandardInput()
 $Out = [Console]::OpenStandardOutput()
-$Lasting = 'private video|video unavailable|confirm your age|members|live event|premiere|not a bot|no space left|unsupported url|is not a valid url'
+$Lasting = 'private video|video unavailable|confirm your age|members|live event|premiere|not a bot|no space left|operation not permitted|permission denied|access is denied|unsupported url|is not a valid url'
 
 function Send-Json([string]$json) {
   $bytes = $Utf8.GetBytes($json)

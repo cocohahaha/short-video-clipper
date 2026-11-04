@@ -6,6 +6,7 @@
 use strict;
 use warnings;
 use Cwd qw(abs_path);
+use Digest::SHA;
 use File::Basename qw(dirname);
 use File::Path qw(remove_tree);
 use File::Temp qw(tempdir);
@@ -14,14 +15,14 @@ use JSON::PP;
 use POSIX qw(setsid);
 use Time::HiRes qw(time);
 
-my $VERSION = 1;
+my $VERSION = 2;
 my $DIR = dirname(abs_path($0));
 # The SVC_ variables are for tests.
-my $YTDLP = $ENV{SVC_YTDLP} || "$DIR/yt-dlp";
 my $FFMPEG = $ENV{SVC_FFMPEG} || $DIR;
 my $DOWNLOADS = $ENV{SVC_DOWNLOADS} || "$ENV{HOME}/Downloads";
+my $RELEASE = $ENV{SVC_RELEASE} || 'https://github.com/yt-dlp/yt-dlp/releases/latest/download';
 my $STAMP = "$DIR/last-update";
-my @YTDLP = ($YTDLP, '--no-config', '--no-update', '--no-playlist', '--encoding', 'utf-8', '--ffmpeg-location', $FFMPEG);
+my $SUM = "$DIR/yt-dlp.sha256";
 my $JSON = JSON::PP->new->utf8->canonical;
 my ($child, $temp); # the running yt-dlp and its folder, for the signal handler
 
@@ -90,7 +91,18 @@ sub capture {
   }
   kill 'TERM', -$pid;
   waitpid $pid, 0;
-  return ($? >> 8, [split /\r?\n/, $output]);
+  return ($? & 127 ? 128 + ($? & 127) : $? >> 8, [split /\r?\n/, $output]);
+}
+
+# yt-dlp's folder build for macOS, which loads its Python from the folder. The single-file build
+# unpacks Python at every start; what a program started by Chrome writes carries Chrome's
+# quarantine flag, and macOS then will not load it. Each release sits in a folder named after
+# the checksum of its zip; yt-dlp.sha256 holds the one in use.
+sub current { open(my $fh, '<', $SUM) or return ''; (<$fh> // '') =~ /^([0-9a-f]{64})/ ? $1 : '' }
+sub folder { "$DIR/yt-dlp-" . substr($_[0], 0, 12) }
+sub ytdlp {
+  return ($ENV{SVC_YTDLP} || folder(current()) . '/yt-dlp_macos', '--no-config', '--no-update', '--no-playlist',
+    '--encoding', 'utf-8', '--ffmpeg-location', $FFMPEG);
 }
 
 sub last_error {
@@ -99,17 +111,54 @@ sub last_error {
 }
 
 # These do not get better with a newer yt-dlp.
-sub lasting { $_[0] =~ /private video|video unavailable|confirm your age|members|live event|premiere|not a bot|no space left|unsupported url|is not a valid url/i }
+sub lasting { $_[0] =~ /private video|video unavailable|confirm your age|members|live event|premiere|not a bot|no space left|operation not permitted|permission denied|unsupported url|is not a valid url/i }
 
 # The yt-dlp the installer put here is updated at most once per $age seconds.
-sub due { !$ENV{SVC_YTDLP} && -w $YTDLP && !(-e $STAMP && time - (stat $STAMP)[9] < $_[0]) }
+sub due { !$ENV{SVC_YTDLP} && current() && -w $DIR && !(-e $STAMP && time - (stat $STAMP)[9] < $_[0]) }
 
+# Programs Chrome starts do not see the proxy set in System Settings, which may be all a VPN app sets.
+sub system_proxy {
+  my %setting = map { /^\s*(\w+) : (\S+)/ ? ($1, $2) : () } `/usr/sbin/scutil --proxy 2>/dev/null`;
+  return "http://$setting{HTTPSProxy}:$setting{HTTPSPort}" if $setting{HTTPSEnable} && $setting{HTTPSProxy};
+  return "socks5h://$setting{SOCKSProxy}:$setting{SOCKSPort}" if $setting{SOCKSEnable} && $setting{SOCKSProxy};
+  return '';
+}
+
+# The folder build cannot update itself. A newer release goes into a folder of its own, so a
+# yt-dlp still running from the current one is not disturbed; the folder before that goes.
 # True if yt-dlp changed.
 sub update {
   return 0 unless due($_[0]);
   if (open my $touch, '>', $STAMP) { close $touch } # the time of this attempt
-  my (undef, $out) = capture(300, $YTDLP, '-U');
-  return scalar grep { /^Updated yt-dlp to/ } @$out;
+  my $work = tempdir('update-XXXXXX', DIR => $DIR);
+  my $changed = eval { replace($work) };
+  remove_tree($work);
+  return $changed;
+}
+
+sub replace {
+  my ($work) = @_;
+  my @curl = ('/usr/bin/curl', '-fsSL', '--retry', '2', '--connect-timeout', '20', '--speed-limit', '1024', '--speed-time', '60');
+  my $proxy = $ENV{https_proxy} || $ENV{HTTPS_PROXY} || $ENV{all_proxy} || $ENV{ALL_PROXY} ? '' : system_proxy();
+  push @curl, '--proxy', $proxy, '--noproxy', 'localhost,127.0.0.1' if $proxy;
+  my ($code, $sums) = capture(60, @curl, "$RELEASE/SHA2-256SUMS");
+  my ($sum) = map { /^([0-9a-f]{64})\s+\*?yt-dlp_macos\.zip$/ ? $1 : () } @$sums;
+  my $old = current();
+  return 0 if $code || !$sum || $sum eq $old;
+  ($code) = capture(900, @curl, '-o', "$work/yt-dlp.zip", "$RELEASE/yt-dlp_macos.zip");
+  return 0 if $code || Digest::SHA->new(256)->addfile("$work/yt-dlp.zip")->hexdigest ne $sum;
+  my $new = folder($sum);
+  remove_tree($new);
+  ($code) = capture(300, '/usr/bin/ditto', '-x', '-k', "$work/yt-dlp.zip", $new);
+  capture(60, '/usr/bin/xattr', '-dr', 'com.apple.quarantine', $new) unless $code;
+  ($code) = capture(60, "$new/yt-dlp_macos", '--version') unless $code;
+  if ($code) { remove_tree($new); return 0 }
+  open(my $fh, '>', "$work/sum") or return 0;
+  print $fh "$sum\n";
+  close($fh) && rename("$work/sum", $SUM) or return 0;
+  opendir(my $list, $DIR) or return 1;
+  for (grep { /^yt-dlp-[0-9a-f]{12}$/ } readdir $list) { remove_tree("$DIR/$_") unless "$DIR/$_" eq $new || "$DIR/$_" eq folder($old) }
+  return 1;
 }
 
 # The daily update runs on its own, after this helper has answered.
@@ -129,7 +178,7 @@ sub update_later {
 sub info {
   my ($url) = @_;
   return {ok => JSON::PP::false, error => 'bad request'} unless $url =~ m{^https?://};
-  my ($code, $out) = capture(120, @YTDLP, '--simulate', '-O', '%(.{id,title,duration,live_status})j',
+  my ($code, $out) = capture(120, ytdlp(), '--simulate', '-O', '%(.{id,title,duration,live_status})j',
     '-O', '%(formats.:.{format_id,ext,vcodec,acodec,width,height,fps,tbr,filesize,filesize_approx,protocol,audio_channels,language_preference})j', $url);
   my ($meta) = grep { /^\{/ } @$out;
   my ($formats) = grep { /^\[/ } @$out;
@@ -155,7 +204,7 @@ sub download {
   my ($request) = @_;
   my $ext = ($request->{ext} // '') =~ /^(mp4|m4a|webm)$/ ? $1 : 'mp4';
   $temp = tempdir('svc-XXXXXX', TMPDIR => 1);
-  ($child, my $out) = start(@YTDLP, '--newline', '--no-mtime', '--progress', '--no-simulate', '-f', $request->{format},
+  ($child, my $out) = start(ytdlp(), '--newline', '--no-mtime', '--progress', '--no-simulate', '-f', $request->{format},
     '--merge-output-format', 'mp4', '-P', "home:$DOWNLOADS", '-P', "temp:$temp", '-o', free_name($request->{name}, $ext) . '.%(ext)s',
     '--progress-template', 'download:SVC %(info.format_id)s %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s',
     '--print', 'after_move:SVCFILE %(filepath)s', $request->{url});

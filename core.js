@@ -261,17 +261,18 @@
     [/live event|is live|premieres? in|live stream/i, '直播和首映无法保存。'],
     [/video unavailable|not available|has been removed|terminated/i, '视频不可用，可能已删除，或在当前地区无法观看。'],
     [/no space left|disk full/i, '磁盘空间不足。'],
-    [/operation not permitted|permission denied|access is denied/i, '没有权限写入「下载」文件夹。请在系统的隐私设置里允许 Chrome 访问「下载」文件夹。'],
+    [/operation not permitted|permission denied|access is denied/i, '系统不允许本地助手写入「下载」文件夹。'],
     [/HTTP Error 403/i, 'YouTube 拒绝了下载，请稍后再试。'],
+    [/did not get any data blocks|fragment \d+ not found|giving up after/i, '下载中断了，请检查网络或 VPN 后再试。'],
     [/timed? ?out|unable to connect|getaddrinfo|nodename nor servname|network is unreachable|connection (refused|reset)|remote end closed|ssl/i, '连不上 YouTube，请检查网络或 VPN。']
   ];
   function youtubeError(message) {
     const text = String(message || '').replace(/^ERROR:\s*(\[[^\]]*\]\s*)?/, '').trim();
-    return YOUTUBE_ERRORS.find(([pattern]) => pattern.test(text))?.[1] || (text ? `yt-dlp 报错：${text.slice(0, 160)}` : '原因未知。');
+    return YOUTUBE_ERRORS.find(([pattern]) => pattern.test(text))?.[1] || (text ? `出现未识别的问题，请稍后再试。原因：${text.slice(0, 160)}` : '原因未知。');
   }
 
   // The helper the installer registers with Chrome, and the oldest helper this build works with.
-  const HELPER = Object.freeze({name: 'short_video_clipper', version: 1});
+  const HELPER = Object.freeze({name: 'short_video_clipper', version: 2});
 
   globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, linkedInActivity, linkedInSources, youtubeChoices, youtubeError, HELPER});
 })();

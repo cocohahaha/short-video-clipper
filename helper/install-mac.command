@@ -33,14 +33,18 @@ fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-fetch() { curl -fL --retry 3 --connect-timeout 20 --progress-bar -o "$1" -w '%{url_effective}' "$2"; }
+fetch() { curl -fL --retry 3 --connect-timeout 20 --speed-limit 1024 --speed-time 60 --progress-bar -o "$1" -w '%{url_effective}' "$2"; }
 check() { [ -n "$2" ] && [ "$(shasum -a 256 "$1" | cut -d ' ' -f 1)" = "$2" ] || fail "$(basename "$1") 校验失败，请重新运行。"; }
 
+# The folder build: the single-file one unpacks Python at every start, which macOS refuses to
+# load when Chrome started it. host.pl keeps each release in a folder named after its checksum.
 say "1/3 下载 yt-dlp…"
 release=https://github.com/yt-dlp/yt-dlp/releases/latest/download
-fetch "$work/yt-dlp" "$release/yt-dlp_macos" > /dev/null || fail "下载 yt-dlp 失败，请检查网络或 VPN。"
+fetch "$work/yt-dlp.zip" "$release/yt-dlp_macos.zip" > /dev/null || fail "下载 yt-dlp 失败，请检查网络或 VPN。"
 fetch "$work/sums" "$release/SHA2-256SUMS" > /dev/null || fail "下载 yt-dlp 的校验文件失败。"
-check "$work/yt-dlp" "$(awk '$2 == "yt-dlp_macos" {print $1}' "$work/sums")"
+sum=$(awk '$2 == "yt-dlp_macos.zip" {print $1}' "$work/sums")
+check "$work/yt-dlp.zip" "$sum"
+ditto -x -k "$work/yt-dlp.zip" "$work/yt-dlp" || fail "yt-dlp 解压失败。"
 
 # Signed builds by Martin Riedl; FFmpeg itself publishes no macOS binaries.
 say "2/3 下载 ffmpeg…"
@@ -53,7 +57,11 @@ done
 
 say "3/3 安装…"
 mkdir -p "$DIR" "$HOSTS"
-install -m 755 "$work/yt-dlp" "$work/ffmpeg" "$work/ffprobe" "$HERE/host.pl" "$DIR/"
+ytdlp="$DIR/yt-dlp-${sum:0:12}"
+rm -rf "$DIR"/yt-dlp "$DIR"/yt-dlp-* # earlier versions, and the single-file yt-dlp of 0.6 and 0.7
+ditto "$work/yt-dlp" "$ytdlp" || fail "yt-dlp 安装失败，请检查磁盘空间。"
+printf '%s\n' "$sum" > "$DIR/yt-dlp.sha256"
+install -m 755 "$work/ffmpeg" "$work/ffprobe" "$HERE/host.pl" "$DIR/"
 xattr -dr com.apple.quarantine "$DIR" 2>/dev/null || true
 touch "$DIR/last-update"
 cat > "$HOSTS/$NAME.json" <<EOF
@@ -65,7 +73,7 @@ cat > "$HOSTS/$NAME.json" <<EOF
   "allowed_origins": ["chrome-extension://$ID/"]
 }
 EOF
-"$DIR/yt-dlp" --version > /dev/null || fail "yt-dlp 无法运行。"
+"$ytdlp/yt-dlp_macos" --version > /dev/null || fail "yt-dlp 无法运行。"
 "$DIR/ffmpeg" -version > /dev/null || fail "ffmpeg 无法运行。"
 
 say ""
