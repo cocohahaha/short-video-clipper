@@ -2,6 +2,8 @@
 (() => {
   const TYPES = {mp4: 'video/mp4', m4v: 'video/x-m4v', webm: 'video/webm', mov: 'video/quicktime', ogv: 'video/ogg'};
   const EXTS = Object.fromEntries(Object.entries(TYPES).map(([ext, type]) => [type, ext]));
+  // Pictures only where a post's own data lists them: Instagram posts and carousels.
+  const PICTURES = {jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic'}, PICTURE_SITES = ['instagram'];
   // Platform videos must come from the platform's own CDN.
   const CDN = {
     instagram: ['cdninstagram.com', 'fbcdn.net'],
@@ -54,6 +56,7 @@
   }
 
   // Only complete files: a video extension, or no extension plus a video MIME type. Streams never pass.
+  // Pictures pass on the sites that list them.
   function mediaURL(value, platform, type) {
     if (typeof value !== 'string' || value.length > 8192) return null;
     let u;
@@ -62,7 +65,7 @@
     if (platform === 'x') return u.hostname === 'video.twimg.com' && /\.mp4$/i.test(u.pathname) ? u.href : null;
     if (CDN[platform] && !CDN[platform].some(domain => under(u.hostname, domain))) return null;
     const ext = u.pathname.toLowerCase().match(/\.(\w{1,5})$/)?.[1];
-    return (ext ? TYPES[ext] : EXTS[mimeOf(type)]) ? u.href : null;
+    return (ext ? TYPES[ext] || (PICTURE_SITES.includes(platform) && PICTURES[ext]) : EXTS[mimeOf(type)]) ? u.href : null;
   }
 
   function variant(raw, platform) {
@@ -73,7 +76,7 @@
     const ext = path.toLowerCase().match(/\.(\w{1,5})$/)?.[1] || EXTS[type];
     const size = path.match(/\/(\d{2,5})x(\d{2,5})\//); // X: /1280x720/
     const hint = path.match(/\/mp4-(\d{3,4})p-/);       // LinkedIn: /mp4-720p-
-    return {url, ext, type: TYPES[ext], bitrate: number(raw.bitrate),
+    return {url, ext, type: TYPES[ext] || PICTURES[ext], bitrate: number(raw.bitrate),
       width: number(raw.width) || number(size?.[1]), height: number(raw.height) || number(size?.[2]) || number(hint?.[1]),
       note: typeof raw.note === 'string' ? raw.note.slice(0, 40) : ''};
   }
@@ -126,6 +129,14 @@
       if (typeof node.video_url === 'string') raw.push({url: node.video_url, type: 'video/mp4', width, height});
       const vv = variants(raw, 'instagram'), key = `instagram:${node.id || node.pk || index}`;
       if (vv.length) found.set(key, {key, variants: vv, ...(story && {owner: String(node.pk || ''), taken: number(node.taken_at)})});
+      // A post's picture, largest version only, never in place of a video. A carousel shows its
+      // first item's picture itself.
+      else if (!story && !found.has(key) && !node.is_video && node.media_type !== 2 && !node.carousel_media && !node.edge_sidecar_to_children) {
+        const sizes = [...list(node.image_versions2?.candidates), ...list(node.display_resources).map(r => ({url: r?.src, width: r?.config_width, height: r?.config_height}))];
+        const best = sizes.filter(s => s && typeof s.url === 'string').sort((a, b) => number(b.width) * number(b.height) - number(a.width) * number(a.height))[0];
+        const pictures = variants(best ? [best] : [], 'instagram');
+        if (pictures.length) found.set(key, {key, kind: 'image', variants: pictures});
+      }
     }
     visit(data, node => {
       if (!id) {
@@ -136,8 +147,8 @@
       }
       if (![node.shortcode, node.code, node.pk].some(value => value != null && String(value) === id)) return;
       add(node, 0);
-      list(node.carousel_media).slice(0, 16).forEach((m, i) => add(m, i + 1));
-      list(node.edge_sidecar_to_children?.edges).slice(0, 16).forEach((e, i) => add(e?.node, i + 1));
+      list(node.carousel_media).slice(0, 20).forEach((m, i) => add(m, i + 1));
+      list(node.edge_sidecar_to_children?.edges).slice(0, 20).forEach((e, i) => add(e?.node, i + 1));
     });
     return [...found.values()];
   }
@@ -203,21 +214,29 @@
   // Xiaohongshu: the open note in the page's own store, its files grouped by codec. EF4 is H.264 and
   // EF5 HEVC (ffprobe on three notes, 2026-11-04); fmp4 comes in pieces. Listed as http, served
   // the same over https, which Chrome downloads without a warning.
+  function xiaohongshuStreams(stream) {
+    const groups = {h264: [], hevc: [], other: []};
+    for (const [key, files] of Object.entries(stream || {})) {
+      for (const f of list(files).slice(0, 20)) {
+        if ((f?.format && f.format !== 'mp4') || typeof f?.masterUrl !== 'string') continue; // live photos' files name no format
+        const codec = `${key} ${f.videoCodec || ''}`, group = /h264|avc|EF4/i.test(codec) ? 'h264' : /h265|hevc|EF5/i.test(codec) ? 'hevc' : 'other';
+        groups[group].push({url: f.masterUrl.replace(/^http:/, 'https:'), type: 'video/mp4', width: f.width, height: f.height, bitrate: f.avgBitrate,
+          note: group === 'hevc' ? 'HEVC，部分播放器打不开' : group === 'other' ? '部分播放器可能打不开' : ''});
+      }
+    }
+    return Object.values(groups).flatMap(files => variants(files, 'xiaohongshu'));
+  }
+  // A video note's files, or each live photo's clip in a picture note (H.264, no sound, 2026-11-04).
   function extractXiaohongshu(data, id) {
     const found = [];
     visit(data, node => {
-      if (found.length || node.noteId !== id || !node.video?.media?.stream) return;
-      const groups = {h264: [], hevc: [], other: []};
-      for (const [key, files] of Object.entries(node.video.media.stream)) {
-        for (const f of list(files).slice(0, 20)) {
-          if (f?.format !== 'mp4' || typeof f.masterUrl !== 'string') continue;
-          const codec = `${key} ${f.videoCodec || ''}`, group = /h264|avc|EF4/i.test(codec) ? 'h264' : /h265|hevc|EF5/i.test(codec) ? 'hevc' : 'other';
-          groups[group].push({url: f.masterUrl.replace(/^http:/, 'https:'), type: 'video/mp4', width: f.width, height: f.height, bitrate: f.avgBitrate,
-            note: group === 'hevc' ? 'HEVC，部分播放器打不开' : group === 'other' ? '部分播放器可能打不开' : ''});
-        }
-      }
-      const vv = Object.values(groups).flatMap(files => variants(files, 'xiaohongshu'));
+      if (found.length || node.noteId !== id) return;
+      const vv = xiaohongshuStreams(node.video?.media?.stream);
       if (vv.length) found.push({key: `xiaohongshu:${id}`, variants: vv});
+      list(node.imageList).slice(0, 20).forEach((picture, i) => {
+        const live = picture?.livePhoto ? xiaohongshuStreams(picture.stream) : [];
+        if (live.length) found.push({key: `xiaohongshu:${id}:${i}`, kind: 'live', variants: live});
+      });
     });
     return found;
   }

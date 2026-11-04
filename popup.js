@@ -34,6 +34,16 @@ async function linkedInPublic(id) {
   } catch { return []; }
 }
 
+// What each found item is, in the list and in the counts.
+const KINDS = {'': ['视频', '个'], image: ['图片', '张'], live: ['实况图', '张']};
+const kind = item => KINDS[item.kind] || KINDS[''];
+function counted(items) {
+  if (items.length === 1) return `找到 1 ${kind(items[0])[1]}${kind(items[0])[0]}。`;
+  const counts = new Map(items.map(m => [kind(m), 0]));
+  for (const m of items) counts.set(kind(m), counts.get(kind(m)) + 1);
+  return `找到 ${[...counts].map(([[name, unit], n]) => `${n} ${unit}${name}`).join('和 ')}，按页面顺序排列。`;
+}
+
 const chosen = () => videos[$('media').value];
 const version = () => chosen().variants[$('quality').value];
 function showVideo() {
@@ -81,7 +91,7 @@ const saved = async () => (await chrome.storage.session.get('helper')).helper?.[
 async function scan() {
   $('form').hidden = true;
   $('rescan').disabled = true;
-  for (const id of ['help', 'cancel', 'reveal']) $(id).hidden = true;
+  for (const id of ['help', 'cancel', 'reveal', 'saveAll']) $(id).hidden = true;
   $('saveAsRow').hidden = false;
   watching = '';
   say('正在检测…');
@@ -90,8 +100,10 @@ async function scan() {
     const info = C.pageInfo(tab?.url || '');
     if (!info) throw Error('此页面不支持，请在普通网页上使用。');
     const found = HELPED[info.platform] ? await helped(info) : await pageVideos(tab, info);
-    $('media').replaceChildren(...videos.map((v, i) => new Option(`视频 ${i + 1}`, i)));
+    $('media').replaceChildren(...videos.map((v, i) => new Option(`${kind(v)[0]} ${i + 1}`, i)));
     $('mediaRow').hidden = videos.length < 2;
+    $('saveAll').hidden = videos.length < 2 || !!chosen()?.helper;
+    $('saveAll').textContent = `全部保存（${videos.length} 项）`;
     showVideo();
     $('form').hidden = false;
     say(found);
@@ -106,7 +118,7 @@ async function scan() {
 // Everywhere else the page's own data and players name the files.
 async function pageVideos(tab, info) {
   if (info.platform === 'pinterest' && !info.id) throw Error('请先点开一个视频 Pin。');
-  if (info.platform === 'xiaohongshu' && !info.id) throw Error('请先点开一条视频笔记。');
+  if (info.platform === 'xiaohongshu' && !info.id) throw Error('请先点开一条笔记。');
   // On the five platforms page.js is already running from page load; elsewhere it starts now.
   await chrome.scripting.executeScript({target: {tabId: tab.id}, world: 'MAIN', files: ['core.js', 'page.js']});
   await chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['core.js', 'content.js']});
@@ -115,8 +127,9 @@ async function pageVideos(tab, info) {
   const prefix = [page.platform === 'web' ? page.host : page.platform, page.reel?.replace(':', '-')].filter(Boolean).join('-');
   const headers = C.downloadHeaders(info.host);
   videos = media.map((m, i) => ({...m, name: `${prefix}-${m.owner || page.id || 'video'}${media.length > 1 && !m.owner ? '-' + (i + 1) : ''}`, ...(headers && {headers})}));
+  if (!videos.length && info.platform === 'xiaohongshu') throw Error('这条笔记没有视频或实况图。');
   if (!videos.length) throw Error('没有找到可保存的视频文件。请让视频出现在屏幕中并播放几秒，再重新检测。分段流、直播和加密视频无法保存。');
-  return videos.length > 1 ? `找到 ${videos.length} 个视频，按页面顺序排列。` : '找到 1 个视频。';
+  return counted(videos);
 }
 
 $('form').addEventListener('submit', async event => {
@@ -143,6 +156,25 @@ $('form').addEventListener('submit', async event => {
   } finally {
     $('save').disabled = false;
   }
+});
+// Every item at its first (best) version, under its own name, into the Downloads folder.
+$('saveAll').addEventListener('click', async () => {
+  $('saveAll').disabled = $('save').disabled = true;
+  const ids = [], refused = [];
+  for (const item of videos) {
+    const v = item.variants[0];
+    const result = await chrome.runtime.sendMessage({type: 'download', url: v.url, filename: filename(item.name, item.name, v.ext), saveAs: false, headers: item.headers})
+      .catch(e => ({ok: false, error: e.message}));
+    if (result?.ok) ids.push(result.id); else refused.push(reason(result?.error));
+  }
+  $('saveAll').disabled = $('save').disabled = false;
+  const report = async () => {
+    const items = (await chrome.downloads.search({})).filter(d => ids.includes(d.id));
+    const done = items.filter(d => d.state === 'complete').length, broken = [...refused, ...items.filter(d => d.state === 'interrupted').map(d => reason(d.error))];
+    say(broken.length ? `${videos.length} 个文件中有 ${broken.length} 个未完成：${broken[0]}` : done === videos.length ? `${done} 个文件已下载完成。` : `已开始下载 ${videos.length} 个文件。`);
+  };
+  chrome.downloads.onChanged.addListener(delta => { if (ids.includes(delta.id) && (delta.state || delta.error)) report(); });
+  report();
 });
 $('media').addEventListener('change', showVideo);
 $('quality').addEventListener('change', () => { $('ext').textContent = '.' + version().ext; });

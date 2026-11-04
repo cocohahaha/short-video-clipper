@@ -88,15 +88,16 @@
     const info = C.pageInfo(location.href);
     if (!info) return {media: [], missing: []};
     const page = fromPage.key !== info.key ? [] : fromPage.media.map(m => ({
-      owner: /^\d+$/.test(m?.owner) ? m.owner : '', index: m?.index, taken: Number(m?.taken) || 0, variants: C.variants(m?.variants, info.platform)}));
+      owner: /^\d+$/.test(m?.owner) ? m.owner : '', index: m?.index, taken: Number(m?.taken) || 0, kind: ['image', 'live'].includes(m?.kind) ? m.kind : '',
+      variants: C.variants(m?.variants, info.platform)}));
     let media, missing = [];
     if (info.platform === 'x') media = xVideos(info, page);
     else if (info.platform === 'linkedin') ({found: media, missing} = linkedInVideos(info, page));
     else if (info.reel) media = instagramStory(info, page);
     else media = page.some(m => m.variants.length) ? page : pageVideos();
     const seen = new Set();
-    media = media.map(m => ({owner: m.owner || '', variants: m.variants.filter(v => !seen.has(v.url) && seen.add(v.url))}))
-      .filter(m => m.variants.length).slice(0, 16);
+    media = media.map(m => ({owner: m.owner || '', kind: m.kind || '', variants: m.variants.filter(v => !seen.has(v.url) && seen.add(v.url))}))
+      .filter(m => m.variants.length).slice(0, 20);
     return {platform: info.platform, id: info.id, reel: info.reel, host: info.host, media, missing};
   }
 

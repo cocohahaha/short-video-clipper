@@ -4,7 +4,7 @@
   const C = globalThis.ClipCore, start = C?.pageInfo(location.href);
   if (!start || start.platform === 'web' || globalThis.__clipPage) return;
   globalThis.__clipPage = true;
-  const LIMIT = 5 * 1024 * 1024, KEEP = 20 * 1024 * 1024, VIDEO = /video_versions|video_url|video_info|playAddr|play_addr|video_list|videoList|productVideos|masterUrl/;
+  const LIMIT = 5 * 1024 * 1024, KEEP = 20 * 1024 * 1024, VIDEO = /video_versions|video_url|video_info|playAddr|play_addr|video_list|videoList|productVideos|masterUrl|image_versions2|display_resources/;
   const API = {x: ['x.com', 'twitter.com'], instagram: ['instagram.com'], tiktok: ['tiktok.com'], pinterest: [location.hostname.replace(/^www\./, '')], zcool: ['zcool.com.cn']};
   const RELAY = '__PWS_RELAY_REGISTER_COMPLETED_REQUEST__(';
   // Responses that mention video, oldest first. Sites load posts and stories before they open,
@@ -83,8 +83,9 @@
       // Xiaohongshu keeps its notes in a live store, which gains each note opened in-site.
       if (info.platform === 'xiaohongshu') {
         try {
-          const notes = window.__INITIAL_STATE__?.note?.noteDetailMap, note = (notes?._value || notes)?.[info.id];
-          if (note) embedded.push(JSON.stringify(note));
+          const notes = window.__INITIAL_STATE__?.note?.noteDetailMap, note = (notes?._value || notes)?.[info.id], seen = new WeakSet();
+          // The store's objects can refer back to each other; each goes out once.
+          if (note) embedded.push(JSON.stringify(note, (key, value) => value && typeof value === 'object' ? (seen.has(value) ? undefined : (seen.add(value), value)) : value));
         } catch {}
       }
       const found = new Map();

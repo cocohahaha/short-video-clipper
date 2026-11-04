@@ -9,13 +9,14 @@
 <h1>保存视频</h1>
 <p id="status" role="status">正在检测…</p>
 <form id="form" hidden>
-  <label id="mediaRow">视频<select id="media"></select></label>
+  <label id="mediaRow">内容<select id="media"></select></label>
   <label>质量<select id="quality"></select></label>
   <label>文件名<span class="name"><input id="filename" maxlength="100" autocomplete="off" spellcheck="false"><span id="ext">.mp4</span></span></label>
   <label class="check" id="saveAsRow"><input type="checkbox" id="saveAs">保存时选择位置</label>
   <button id="save">保存</button>
 </form>
 <div class="actions">
+  <button type="button" id="saveAll" hidden></button>
   <button type="button" id="cancel" hidden>取消下载</button>
   <button type="button" id="reveal" hidden>在访达中显示</button>
   <button type="button" id="help" hidden>查看安装方法</button>
