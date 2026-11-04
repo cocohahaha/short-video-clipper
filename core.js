@@ -38,7 +38,8 @@
       else if (host === 'linkedin.com') { platform = 'linkedin'; id = path.match(/^\/feed\/update\/urn:li:activity:(\d+)/)?.[1] || path.match(/^\/posts\/[^/]+-activity-(\d+)/)?.[1]; }
       else if (/(^|\.)pinterest\.[a-z.]{2,6}$/.test(host)) { platform = 'pinterest'; id = path.match(/^\/pin\/(?:[\w-]+--)?(\d+)/)?.[1]; }
       else if (host === 'zcool.com.cn') { platform = 'zcool'; id = path.match(/^\/work\/([\w=]+)\.html$/)?.[1]; }
-      else if (host === 'xiaohongshu.com') { platform = 'xiaohongshu'; id = path.match(/^\/(?:explore|discovery\/item|user\/profile\/[0-9a-f]{24})\/([0-9a-f]{24})\/?$/)?.[1]; }
+      // Xiaohongshu's own routes for a note: from the feed, search, a profile, a board, a share link.
+      else if (host === 'xiaohongshu.com') { platform = 'xiaohongshu'; id = path.match(/^\/(?:explore|search_result|discovery\/item(?:\/sgh)?|user\/profile\/[\w-]+|board\/[\w-]+)\/([0-9a-f]{24})\/?$/)?.[1]; }
       else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be') {
         platform = 'youtube';
         id = (host === 'youtu.be' ? path.match(/^\/([\w-]{11})$/) : path.match(/^\/(?:shorts|live|embed)\/([\w-]{11})\/?$/))?.[1]
@@ -325,8 +326,12 @@
   const DOWNLOAD_HEADERS = [[/(^|\.)xinpianchang\.com$/, [{name: 'Range', value: 'bytes=0-'}]]];
   const downloadHeaders = pageHost => DOWNLOAD_HEADERS.find(([host]) => host.test(pageHost || ''))?.[1];
 
+  // This build, as manifest.json names it. page.js stays in a tab across updates; a newer build's
+  // page.js takes over from an older one.
+  const BUILD = '0.11.1';
+
   // The helper the installer registers with Chrome, and the oldest helper this build works with.
   const HELPER = Object.freeze({name: 'short_video_clipper', version: 2});
 
-  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, linkedInActivity, linkedInSources, helperChoices, helperError, downloadHeaders, HELPER});
+  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, linkedInActivity, linkedInSources, helperChoices, helperError, downloadHeaders, BUILD, HELPER});
 })();

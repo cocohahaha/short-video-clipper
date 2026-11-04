@@ -2,8 +2,8 @@
    content.js checks everything it receives from here. */
 (() => {
   const C = globalThis.ClipCore, start = C?.pageInfo(location.href);
-  if (!start || start.platform === 'web' || globalThis.__clipPage) return;
-  globalThis.__clipPage = true;
+  if (!start || start.platform === 'web' || globalThis.__clipPage === C.BUILD) return;
+  const build = globalThis.__clipPage = C.BUILD;
   const LIMIT = 5 * 1024 * 1024, KEEP = 20 * 1024 * 1024, VIDEO = /video_versions|video_url|video_info|playAddr|play_addr|video_list|videoList|productVideos|masterUrl|image_versions2|display_resources/;
   const API = {x: ['x.com', 'twitter.com'], instagram: ['instagram.com'], tiktok: ['tiktok.com'], pinterest: [location.hostname.replace(/^www\./, '')], zcool: ['zcool.com.cn']};
   const RELAY = '__PWS_RELAY_REGISTER_COMPLETED_REQUEST__(';
@@ -65,7 +65,7 @@
   }
 
   window.addEventListener('message', event => {
-    if (event.source !== window || event.data?.clip !== 'request') return;
+    if (event.source !== window || event.data?.clip !== 'request' || globalThis.__clipPage !== build) return;
     const info = C.pageInfo(location.href);
     if (!info) return;
     let media = [];
