@@ -31,6 +31,12 @@
       }
       else if (host === 'tiktok.com') { platform = 'tiktok'; id = path.match(/^\/@[^/]+\/video\/(\d+)/)?.[1]; }
       else if (host === 'linkedin.com') { platform = 'linkedin'; id = path.match(/^\/feed\/update\/urn:li:activity:(\d+)/)?.[1] || path.match(/^\/posts\/[^/]+-activity-(\d+)/)?.[1]; }
+      else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be') {
+        platform = 'youtube';
+        id = (host === 'youtu.be' ? path.match(/^\/([\w-]{11})$/) : path.match(/^\/(?:shorts|live|embed)\/([\w-]{11})\/?$/))?.[1]
+          || (path === '/watch' && u.searchParams.get('v')?.match(/^[\w-]{11}$/)?.[0]);
+        if (id) u.href = `https://www.youtube.com/watch?v=${id}`; // one address per video, without the playlist
+      }
       if (platform !== 'web') u.hash = '';
       return {platform, id: id || '', reel: reel || '', key: u.href, host: u.hostname};
     } catch { return null; }
@@ -174,5 +180,57 @@
     return found;
   }
 
-  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, linkedInActivity, linkedInSources});
+  // YouTube sends picture and sound apart; the helper on the computer fetches both with yt-dlp
+  // and joins them. One choice per height up to 1080p, H.264 where offered, each paired with the
+  // main AAC sound track, then the sound alone. Whole files (https) before HLS, which has no size.
+  function youtubeChoices(formats) {
+    const all = list(formats).filter(f => f && typeof f.format_id === 'string' && f.protocol !== 'mhtml');
+    const has = codec => typeof codec === 'string' && codec !== 'none';
+    const size = f => number(f.filesize) || number(f.filesize_approx);
+    const rank = (...keys) => (a, b) => { for (const key of keys) { const d = key(b) - key(a); if (d) return d; } return 0; };
+    const sound = all.filter(f => !has(f.vcodec) && has(f.acodec)).sort(rank(f => f.language_preference ?? -1,
+      f => !/drc/.test(f.format_id), f => f.protocol === 'https', f => f.ext === 'm4a', f => (f.audio_channels || 2) <= 2, f => f.tbr || 0))[0];
+    const pictures = all.filter(f => has(f.vcodec) && number(f.height) && number(f.height) <= 1080);
+    const h264 = pictures.filter(f => /^avc1/.test(f.vcodec)), best = new Map();
+    for (const f of (h264.length ? h264 : pictures).sort(rank(f => has(f.acodec) !== !!sound, f => f.protocol === 'https', f => f.fps || 0, f => f.tbr || 0))) {
+      if (!best.has(number(f.height))) best.set(number(f.height), f);
+    }
+    const choices = [...best.values()].sort((a, b) => b.height - a.height).map(v => {
+      const height = number(v.height), joined = has(v.acodec) || !sound;
+      const codec = /^avc1/.test(v.vcodec) ? '' : /^vp0?9/.test(v.vcodec) ? 'VP9' : /^av01/.test(v.vcodec) ? 'AV1' : v.vcodec;
+      return {
+        format: joined ? `${v.format_id}/b[height<=${height}]` : `${v.format_id}+${sound.format_id}/bv*[height<=${height}]+ba/b[height<=${height}]`,
+        ext: 'mp4', width: number(v.width), height, fps: number(v.fps), size: joined ? size(v) : size(v) && size(sound) && size(v) + size(sound),
+        parts: joined ? {[v.format_id]: size(v)} : {[v.format_id]: size(v), [sound.format_id]: size(sound)},
+        note: codec && `${codec}，部分播放器打不开`
+      };
+    });
+    if (sound) choices.push({format: `${sound.format_id}/ba[ext=m4a]/ba`, ext: sound.ext === 'webm' ? 'webm' : 'm4a', audio: true,
+      size: size(sound), parts: {[sound.format_id]: size(sound)}, note: ''});
+    return choices;
+  }
+
+  // yt-dlp's errors, in words a colleague can act on.
+  const YOUTUBE_ERRORS = [
+    [/not a bot/i, 'YouTube 要求验证这台电脑。换一个网络或 VPN 节点后再试。'],
+    [/requested format is not available/i, '所选清晰度已不可用，请重新检测。'],
+    [/private video/i, '这是私享视频，无法保存。'],
+    [/confirm your age|age-restricted|inappropriate for some users/i, '视频有年龄限制，需要登录，目前无法保存。'],
+    [/members[- ]only|join this channel/i, '这是会员专享视频，目前无法保存。'],
+    [/live event|is live|premieres? in|live stream/i, '直播和首映无法保存。'],
+    [/video unavailable|not available|has been removed|terminated/i, '视频不可用，可能已删除，或在当前地区无法观看。'],
+    [/no space left|disk full/i, '磁盘空间不足。'],
+    [/operation not permitted|permission denied|access is denied/i, '没有权限写入「下载」文件夹。请在系统的隐私设置里允许 Chrome 访问「下载」文件夹。'],
+    [/HTTP Error 403/i, 'YouTube 拒绝了下载，请稍后再试。'],
+    [/timed? ?out|unable to connect|getaddrinfo|nodename nor servname|network is unreachable|connection (refused|reset)|remote end closed|ssl/i, '连不上 YouTube，请检查网络或 VPN。']
+  ];
+  function youtubeError(message) {
+    const text = String(message || '').replace(/^ERROR:\s*(\[[^\]]*\]\s*)?/, '').trim();
+    return YOUTUBE_ERRORS.find(([pattern]) => pattern.test(text))?.[1] || (text ? `yt-dlp 报错：${text.slice(0, 160)}` : '原因未知。');
+  }
+
+  // The helper the installer registers with Chrome, and the oldest helper this build works with.
+  const HELPER = Object.freeze({name: 'short_video_clipper', version: 1});
+
+  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, linkedInActivity, linkedInSources, youtubeChoices, youtubeError, HELPER});
 })();

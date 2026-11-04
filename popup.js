@@ -6,15 +6,18 @@ const ERRORS = {
   FILE_NO_SPACE: '磁盘空间不足。', FILE_ACCESS_DENIED: '无法写入所选位置。'
 };
 const reason = code => /cancel/i.test(code) ? '已取消。' : ERRORS[code] || code || '原因未知。';
-let videos = [];
+const HELP = 'https://github.com/cocohahaha/short-video-clipper#youtube';
+let videos = [], watching = ''; // watching: the YouTube video on screen, whose saving the popup follows
 
+const amount = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 function describe(v) {
-  const size = v.width && v.height ? `${v.width} × ${v.height}` : v.height ? `${v.height}p` : '尺寸未知';
-  return [size, v.bitrate && `${(v.bitrate / 1e6).toFixed(1)} Mbps`, v.ext !== 'mp4' && v.ext.toUpperCase(), v.note].filter(Boolean).join(' · ');
+  const size = v.audio ? '仅声音' : v.width && v.height ? `${v.width} × ${v.height}` : v.height ? `${v.height}p` : '尺寸未知';
+  return [size, v.fps > 30 && `${v.fps} 帧`, v.bitrate && `${(v.bitrate / 1e6).toFixed(1)} Mbps`, v.ext !== 'mp4' && v.ext.toUpperCase(),
+    v.size && `约 ${amount(v.size)}`, v.note].filter(Boolean).join(' · ');
 }
 
 function filename(name, fallback, ext) {
-  const clean = value => [...String(value || '').normalize('NFC').replace(/\.(mp4|m4v|webm|mov|ogv)$/i, '')
+  const clean = value => [...String(value || '').normalize('NFC').replace(/\.(mp4|m4v|m4a|webm|mov|ogv)$/i, '')
     .replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '-').trim()].slice(0, 100).join('').replace(/^[.\s]+|[.\s]+$/g, '');
   let base = clean(name) || clean(fallback) || 'video';
   if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(base)) base = '_' + base; // Windows device names
@@ -39,27 +42,59 @@ function showVideo() {
   $('ext').textContent = '.' + version().ext;
 }
 
+// YouTube: the helper on the computer lists the formats. Saving runs in background.js, which
+// reports in session storage.
+async function youtube(info) {
+  if (!info.id) throw Error('请先打开一个 YouTube 视频。');
+  say('正在读取视频信息…');
+  let reply;
+  try {
+    reply = await chrome.runtime.sendNativeMessage(C.HELPER.name, {cmd: 'info', url: info.key});
+  } catch (e) {
+    $('help').hidden = false;
+    throw Error(/not found|forbidden/i.test(e.message) ? '保存 YouTube 视频需要先在电脑上安装本地助手，装一次即可。' : `本地助手没有响应：${e.message}`);
+  }
+  if ((reply?.version || 0) < C.HELPER.version) { $('help').hidden = false; throw Error('本地助手版本过旧，请重新运行安装程序。'); }
+  if (!reply.ok) throw Error(C.youtubeError(reply.error));
+  if (/^(is_live|is_upcoming|post_live)$/.test(reply.info?.live_status)) throw Error('直播和首映无法保存。');
+  const variants = C.youtubeChoices(reply.formats);
+  if (!variants.length) throw Error('没有找到可保存的清晰度。');
+  videos = [{variants, name: reply.info.title || `youtube-${info.id}`, youtube: {id: info.id, url: info.key}}];
+  watching = info.id;
+  $('saveAsRow').hidden = true;
+  return `找到视频：${reply.info.title}。保存到「下载」文件夹。`;
+}
+
+function show(job) {
+  const running = job?.state === 'running';
+  $('save').disabled = running;
+  $('cancel').hidden = !running;
+  $('reveal').hidden = job?.state !== 'done';
+  if (running) say(job.stage === 'merge' ? '正在合成画面和声音…' : job.stage === 'update' ? '正在更新 yt-dlp…' : job.stage === 'download' ? `正在下载 ${job.percent}%` : '正在准备下载…');
+  else if (job?.state === 'done') say(`已保存到「下载」文件夹：${job.file.split(/[\\/]/).pop() || job.name}`);
+  else if (job?.state === 'cancelled') say('已取消。');
+  else if (job) say(`未能保存：${job.code === 'helper' ? '本地助手意外退出。' : job.code === 'interrupted' ? '下载被中断。' : C.youtubeError(job.error)}`);
+}
+const saved = async () => (await chrome.storage.session.get('youtube')).youtube?.[watching];
+
 async function scan() {
   $('form').hidden = true;
   $('rescan').disabled = true;
+  for (const id of ['help', 'cancel', 'reveal']) $(id).hidden = true;
+  $('saveAsRow').hidden = false;
+  watching = '';
   say('正在检测…');
   try {
     const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
     const info = C.pageInfo(tab?.url || '');
     if (!info) throw Error('此页面不支持，请在普通网页上使用。');
-    // On the four platforms page.js is already running from page load; elsewhere it starts now.
-    await chrome.scripting.executeScript({target: {tabId: tab.id}, world: 'MAIN', files: ['core.js', 'page.js']});
-    await chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['core.js', 'content.js']});
-    const page = await chrome.tabs.sendMessage(tab.id, {type: 'snapshot'});
-    const media = [...page.media, ...(await Promise.all(page.missing.map(linkedInPublic))).flat()];
-    const prefix = [page.platform === 'web' ? page.host : page.platform, page.reel?.replace(':', '-')].filter(Boolean).join('-');
-    videos = media.map((m, i) => ({...m, name: `${prefix}-${m.owner || page.id || 'video'}${media.length > 1 && !m.owner ? '-' + (i + 1) : ''}`}));
-    if (!videos.length) throw Error('没有找到可保存的视频文件。请让视频出现在屏幕中并播放几秒，再重新检测。分段流、直播和加密视频无法保存。');
+    const found = info.platform === 'youtube' ? await youtube(info) : await pageVideos(tab);
     $('media').replaceChildren(...videos.map((v, i) => new Option(`视频 ${i + 1}`, i)));
     $('mediaRow').hidden = videos.length < 2;
     showVideo();
     $('form').hidden = false;
-    say(videos.length > 1 ? `找到 ${videos.length} 个视频，按页面顺序排列。` : '找到 1 个视频。');
+    say(found);
+    if (watching) show(await saved());
   } catch (e) {
     say(/Cannot access|cannot be scripted|Receiving end/i.test(e.message) ? 'Chrome 不允许读取此页面，或页面尚未加载完成。请刷新页面后再试。' : e.message);
   } finally {
@@ -67,9 +102,27 @@ async function scan() {
   }
 }
 
+// Everywhere else the page's own data and players name the files.
+async function pageVideos(tab) {
+  // On the four platforms page.js is already running from page load; elsewhere it starts now.
+  await chrome.scripting.executeScript({target: {tabId: tab.id}, world: 'MAIN', files: ['core.js', 'page.js']});
+  await chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['core.js', 'content.js']});
+  const page = await chrome.tabs.sendMessage(tab.id, {type: 'snapshot'});
+  const media = [...page.media, ...(await Promise.all(page.missing.map(linkedInPublic))).flat()];
+  const prefix = [page.platform === 'web' ? page.host : page.platform, page.reel?.replace(':', '-')].filter(Boolean).join('-');
+  videos = media.map((m, i) => ({...m, name: `${prefix}-${m.owner || page.id || 'video'}${media.length > 1 && !m.owner ? '-' + (i + 1) : ''}`}));
+  if (!videos.length) throw Error('没有找到可保存的视频文件。请让视频出现在屏幕中并播放几秒，再重新检测。分段流、直播和加密视频无法保存。');
+  return videos.length > 1 ? `找到 ${videos.length} 个视频，按页面顺序排列。` : '找到 1 个视频。';
+}
+
 $('form').addEventListener('submit', async event => {
   event.preventDefault();
   const v = version();
+  if (chosen().youtube) {
+    const name = filename($('filename').value, chosen().name, v.ext).slice(0, -(v.ext.length + 1));
+    chrome.runtime.sendMessage({type: 'youtube-save', ...chosen().youtube, format: v.format, ext: v.ext, parts: v.parts, name}).catch(() => {});
+    return;
+  }
   localStorage.saveAs = $('saveAs').checked ? 'yes' : 'no';
   $('save').disabled = true;
   try {
@@ -90,5 +143,11 @@ $('form').addEventListener('submit', async event => {
 $('media').addEventListener('change', showVideo);
 $('quality').addEventListener('change', () => { $('ext').textContent = '.' + version().ext; });
 $('rescan').addEventListener('click', scan);
+$('cancel').addEventListener('click', () => chrome.runtime.sendMessage({type: 'youtube-cancel', id: watching}).catch(() => {}));
+$('reveal').addEventListener('click', async () => chrome.runtime.sendNativeMessage(C.HELPER.name, {cmd: 'reveal', file: (await saved())?.file}).catch(() => {}));
+$('help').addEventListener('click', () => chrome.tabs.create({url: HELP}));
+chrome.storage.session.onChanged.addListener(changes => { if (watching && changes.youtube) show(changes.youtube.newValue?.[watching]); });
+$('reveal').textContent = /mac/i.test(navigator.userAgentData?.platform || navigator.platform) ? '在访达中显示' : '在文件夹中显示';
 $('saveAs').checked = localStorage.saveAs !== 'no';
+chrome.runtime.sendMessage({type: 'youtube-seen'}).catch(() => {}); // the badge mark has done its job
 scan();

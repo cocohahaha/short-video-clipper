@@ -12,10 +12,15 @@
   <label id="mediaRow">视频<select id="media"></select></label>
   <label>质量<select id="quality"></select></label>
   <label>文件名<span class="name"><input id="filename" maxlength="100" autocomplete="off" spellcheck="false"><span id="ext">.mp4</span></span></label>
-  <label class="check"><input type="checkbox" id="saveAs">保存时选择位置</label>
+  <label class="check" id="saveAsRow"><input type="checkbox" id="saveAs">保存时选择位置</label>
   <button id="save">保存</button>
 </form>
-<button type="button" id="rescan">重新检测</button>
+<div class="actions">
+  <button type="button" id="cancel" hidden>取消下载</button>
+  <button type="button" id="reveal" hidden>在访达中显示</button>
+  <button type="button" id="help" hidden>查看安装方法</button>
+  <button type="button" id="rescan">重新检测</button>
+</div>
 <script src="core.js"></script>
 <script src="popup.js"></script>
 </body>
