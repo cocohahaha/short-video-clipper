@@ -106,6 +106,7 @@ async function scan() {
 // Everywhere else the page's own data and players name the files.
 async function pageVideos(tab, info) {
   if (info.platform === 'pinterest' && !info.id) throw Error('请先点开一个视频 Pin。');
+  if (info.platform === 'xiaohongshu' && !info.id) throw Error('请先点开一条视频笔记。');
   // On the five platforms page.js is already running from page load; elsewhere it starts now.
   await chrome.scripting.executeScript({target: {tabId: tab.id}, world: 'MAIN', files: ['core.js', 'page.js']});
   await chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['core.js', 'content.js']});

@@ -8,7 +8,8 @@
     tiktok: ['tiktokcdn.com', 'tiktokcdn-us.com', 'tiktokcdn-eu.com', 'tiktokv.com', 'tiktok.com', 'byteoversea.com', 'ibytedtos.com', 'bytefcdn-oversea.com', 'muscdn.com', 'akamaized.net'],
     linkedin: ['licdn.com'],
     pinterest: ['pinimg.com'],
-    zcool: ['zcool.cn']
+    zcool: ['zcool.cn'],
+    xiaohongshu: ['xhscdn.com']
   };
   const under = (host, domain) => host === domain || host.endsWith('.' + domain);
   const mimeOf = value => typeof value === 'string' ? value.split(';')[0].trim().toLowerCase() : '';
@@ -35,6 +36,7 @@
       else if (host === 'linkedin.com') { platform = 'linkedin'; id = path.match(/^\/feed\/update\/urn:li:activity:(\d+)/)?.[1] || path.match(/^\/posts\/[^/]+-activity-(\d+)/)?.[1]; }
       else if (/(^|\.)pinterest\.[a-z.]{2,6}$/.test(host)) { platform = 'pinterest'; id = path.match(/^\/pin\/(?:[\w-]+--)?(\d+)/)?.[1]; }
       else if (host === 'zcool.com.cn') { platform = 'zcool'; id = path.match(/^\/work\/([\w=]+)\.html$/)?.[1]; }
+      else if (host === 'xiaohongshu.com') { platform = 'xiaohongshu'; id = path.match(/^\/(?:explore|discovery\/item|user\/profile\/[0-9a-f]{24})\/([0-9a-f]{24})\/?$/)?.[1]; }
       else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be') {
         platform = 'youtube';
         id = (host === 'youtu.be' ? path.match(/^\/([\w-]{11})$/) : path.match(/^\/(?:shorts|live|embed)\/([\w-]{11})\/?$/))?.[1]
@@ -198,13 +200,36 @@
     return found;
   }
 
-  // Videos in page JSON (X, Instagram, TikTok, Pinterest, Zcool). On a single-post page, only that post's videos.
+  // Xiaohongshu: the open note in the page's own store, its files grouped by codec. EF4 is H.264 and
+  // EF5 HEVC (ffprobe on three notes, 2026-11-04); fmp4 comes in pieces. Listed as http, served
+  // the same over https, which Chrome downloads without a warning.
+  function extractXiaohongshu(data, id) {
+    const found = [];
+    visit(data, node => {
+      if (found.length || node.noteId !== id || !node.video?.media?.stream) return;
+      const groups = {h264: [], hevc: [], other: []};
+      for (const [key, files] of Object.entries(node.video.media.stream)) {
+        for (const f of list(files).slice(0, 20)) {
+          if (f?.format !== 'mp4' || typeof f.masterUrl !== 'string') continue;
+          const codec = `${key} ${f.videoCodec || ''}`, group = /h264|avc|EF4/i.test(codec) ? 'h264' : /h265|hevc|EF5/i.test(codec) ? 'hevc' : 'other';
+          groups[group].push({url: f.masterUrl.replace(/^http:/, 'https:'), type: 'video/mp4', width: f.width, height: f.height, bitrate: f.avgBitrate,
+            note: group === 'hevc' ? 'HEVC，部分播放器打不开' : group === 'other' ? '部分播放器可能打不开' : ''});
+        }
+      }
+      const vv = Object.values(groups).flatMap(files => variants(files, 'xiaohongshu'));
+      if (vv.length) found.push({key: `xiaohongshu:${id}`, variants: vv});
+    });
+    return found;
+  }
+
+  // Videos in page JSON (X, Instagram, TikTok, Pinterest, Zcool, Xiaohongshu). On a single-post page, only that post's videos.
   function extract(data, info) {
     if (info.platform === 'x') return extractX(data).filter(m => !info.id || m.owner === info.id);
     if (info.platform === 'instagram' && (info.id || info.reel)) return extractInstagram(data, info);
     if (info.platform === 'tiktok' && info.id) return extractTikTok(data, info.id);
     if (info.platform === 'pinterest' && info.id) return extractPinterest(data, info.id);
     if (info.platform === 'zcool' && info.id) return extractZcool(data, info.id);
+    if (info.platform === 'xiaohongshu' && info.id) return extractXiaohongshu(data, info.id);
     return [];
   }
 

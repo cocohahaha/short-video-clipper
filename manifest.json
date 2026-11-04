@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Short Video Clipper",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "保存网页上的视频文件。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4vy9ITKF2ViSmthh9gmwBSHYpDW4+E2lSFClB/IWgvgW3x/Y7L0sbVGHIiALVEh1Qjt6Yi5ueJIQZggtHawg3ZWAs+OYqZrz9NKtuqy7dlgaO667iuoOYwP84OI8dy5bUIAKQ9F+ijgiIMWS9uBg2NlnAWWvT94BjQmtpS/G+VGnxLRNQNe7x7mY0Lt/OLKiTmpgzZZ24C8JeIC2dIFibjJ/NQ/isUzvYODnmJ1tjYEcE2ErJ/PDi54uIStOwU78SLMFo98QdK9gpvU1+96bsEriwbX3qEyUmL7NGOnsZzJXkq+tOXNyqar64qFR2XjY5TUVUs3Dtil0mhieTKpMSQIDAQAB",
   "minimum_chrome_version": "111",
