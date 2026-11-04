@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 # Short Video Clipper's helper on macOS. Chrome starts it through native messaging; it saves
-# YouTube videos with yt-dlp and ffmpeg, which the installer puts in the same folder.
+# YouTube and Bilibili videos with yt-dlp and ffmpeg, which the installer puts in the same folder.
 # Messages: info {url} -> formats; save {url, format, ext, name} -> progress ... done | error,
 # cancel while saving; reveal {file}.
 use strict;

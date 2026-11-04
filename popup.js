@@ -6,8 +6,8 @@ const ERRORS = {
   FILE_NO_SPACE: '磁盘空间不足。', FILE_ACCESS_DENIED: '无法写入所选位置。'
 };
 const reason = code => /cancel/i.test(code) ? '已取消。' : ERRORS[code] || code || '原因未知。';
-const HELP = 'https://github.com/cocohahaha/short-video-clipper#youtube';
-let videos = [], watching = ''; // watching: the YouTube video on screen, whose saving the popup follows
+const HELP = 'https://github.com/cocohahaha/short-video-clipper#youtube-和哔哩哔哩';
+let videos = [], watching = ''; // watching: the video on screen the helper saves, whose saving the popup follows
 
 const amount = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 function describe(v) {
@@ -42,24 +42,25 @@ function showVideo() {
   $('ext').textContent = '.' + version().ext;
 }
 
-// YouTube: the helper on the computer lists the formats. Saving runs in background.js, which
-// reports in session storage.
-async function youtube(info) {
-  if (!info.id) throw Error('请先打开一个 YouTube 视频。');
+// YouTube and Bilibili: the helper on the computer lists the formats. Saving runs in background.js,
+// which reports in session storage. The names sit between Chinese words; Latin ones bring spaces.
+const HELPED = {youtube: ' YouTube ', bilibili: '哔哩哔哩'};
+async function helped(info) {
+  if (!info.id) throw Error(`请先打开一个${HELPED[info.platform]}视频。`);
   say('正在读取视频信息…');
   let reply;
   try {
     reply = await chrome.runtime.sendNativeMessage(C.HELPER.name, {cmd: 'info', url: info.key});
   } catch (e) {
     $('help').hidden = false;
-    throw Error(/not found|forbidden/i.test(e.message) ? '保存 YouTube 视频需要先在电脑上安装本地助手，装一次即可。' : `本地助手没有正常运行，请重新运行安装程序。原因：${e.message}`);
+    throw Error(/not found|forbidden/i.test(e.message) ? `保存${HELPED[info.platform]}视频需要先在电脑上安装本地助手，装一次即可。` : `本地助手没有正常运行，请重新运行安装程序。原因：${e.message}`);
   }
   if ((reply?.version || 0) < C.HELPER.version) { $('help').hidden = false; throw Error('本地助手版本过旧，请重新运行安装程序。'); }
-  if (!reply.ok) throw Error(C.youtubeError(reply.error));
+  if (!reply.ok) throw Error(C.helperError(reply.error));
   if (/^(is_live|is_upcoming|post_live)$/.test(reply.info?.live_status)) throw Error('直播和首映无法保存。');
-  const variants = C.youtubeChoices(reply.formats);
+  const variants = C.helperChoices(reply.formats);
   if (!variants.length) throw Error('没有找到可保存的清晰度。');
-  videos = [{variants, name: reply.info.title || `youtube-${info.id}`, youtube: {id: info.id, url: info.key}}];
+  videos = [{variants, name: reply.info.title || `${info.platform}-${info.id}`, helper: {id: info.id, url: info.key}}];
   watching = info.id;
   $('saveAsRow').hidden = true;
   return `找到视频：${reply.info.title}。保存到「下载」文件夹。`;
@@ -73,9 +74,9 @@ function show(job) {
   if (running) say(job.stage === 'merge' ? '正在合成画面和声音…' : job.stage === 'update' ? '正在更新 yt-dlp…' : job.stage === 'download' ? `正在下载 ${job.percent}%` : '正在准备下载…');
   else if (job?.state === 'done') say(`已保存到「下载」文件夹：${job.file.split(/[\\/]/).pop() || job.name}`);
   else if (job?.state === 'cancelled') say('已取消。');
-  else if (job) say(`未能保存：${job.code === 'helper' ? '本地助手意外退出。' : job.code === 'interrupted' ? '下载被中断。' : C.youtubeError(job.error)}`);
+  else if (job) say(`未能保存：${job.code === 'helper' ? '本地助手意外退出。' : job.code === 'interrupted' ? '下载被中断。' : C.helperError(job.error)}`);
 }
-const saved = async () => (await chrome.storage.session.get('youtube')).youtube?.[watching];
+const saved = async () => (await chrome.storage.session.get('helper')).helper?.[watching];
 
 async function scan() {
   $('form').hidden = true;
@@ -88,7 +89,7 @@ async function scan() {
     const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
     const info = C.pageInfo(tab?.url || '');
     if (!info) throw Error('此页面不支持，请在普通网页上使用。');
-    const found = info.platform === 'youtube' ? await youtube(info) : await pageVideos(tab, info);
+    const found = HELPED[info.platform] ? await helped(info) : await pageVideos(tab, info);
     $('media').replaceChildren(...videos.map((v, i) => new Option(`视频 ${i + 1}`, i)));
     $('mediaRow').hidden = videos.length < 2;
     showVideo();
@@ -120,9 +121,9 @@ async function pageVideos(tab, info) {
 $('form').addEventListener('submit', async event => {
   event.preventDefault();
   const v = version();
-  if (chosen().youtube) {
+  if (chosen().helper) {
     const name = filename($('filename').value, chosen().name, v.ext).slice(0, -(v.ext.length + 1));
-    chrome.runtime.sendMessage({type: 'youtube-save', ...chosen().youtube, format: v.format, ext: v.ext, parts: v.parts, name}).catch(() => {});
+    chrome.runtime.sendMessage({type: 'helper-save', ...chosen().helper, format: v.format, ext: v.ext, parts: v.parts, name}).catch(() => {});
     return;
   }
   localStorage.saveAs = $('saveAs').checked ? 'yes' : 'no';
@@ -145,14 +146,14 @@ $('form').addEventListener('submit', async event => {
 $('media').addEventListener('change', showVideo);
 $('quality').addEventListener('change', () => { $('ext').textContent = '.' + version().ext; });
 $('rescan').addEventListener('click', scan);
-$('cancel').addEventListener('click', () => chrome.runtime.sendMessage({type: 'youtube-cancel', id: watching}).catch(() => {}));
+$('cancel').addEventListener('click', () => chrome.runtime.sendMessage({type: 'helper-cancel', id: watching}).catch(() => {}));
 $('reveal').addEventListener('click', async () => {
   const reply = await chrome.runtime.sendNativeMessage(C.HELPER.name, {cmd: 'reveal', file: (await saved())?.file}).catch(() => null);
   if (!reply?.ok) say('没有找到这个文件，可能已被移动或删除。');
 });
 $('help').addEventListener('click', () => chrome.tabs.create({url: HELP}));
-chrome.storage.session.onChanged.addListener(changes => { if (watching && changes.youtube) show(changes.youtube.newValue?.[watching]); });
+chrome.storage.session.onChanged.addListener(changes => { if (watching && changes.helper) show(changes.helper.newValue?.[watching]); });
 $('reveal').textContent = /mac/i.test(navigator.userAgentData?.platform || navigator.platform) ? '在访达中显示' : '在文件夹中显示';
 $('saveAs').checked = localStorage.saveAs !== 'no';
-chrome.runtime.sendMessage({type: 'youtube-seen'}).catch(() => {}); // the badge mark has done its job
+chrome.runtime.sendMessage({type: 'helper-seen'}).catch(() => {}); // the badge mark has done its job
 scan();

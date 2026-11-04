@@ -1,6 +1,6 @@
 #!/bin/bash
-# Installs the YouTube helper of Short Video Clipper for this Mac user: yt-dlp, ffmpeg, the helper
-# script and its registration with Chrome. Double-click it, or run: bash install-mac.command
+# Installs the helper of Short Video Clipper for YouTube and Bilibili for this Mac user: yt-dlp,
+# ffmpeg, the helper script and its registration with Chrome. Double-click it, or run: bash install-mac.command
 # Remove it all again with: bash install-mac.command uninstall
 set -euo pipefail
 
@@ -15,7 +15,7 @@ fail() { say "安装没有完成：$*"; exit 1; }
 
 if [ "${1:-}" = uninstall ]; then
   rm -rf "$DIR" "$HOSTS/$NAME.json"
-  say "已删除 YouTube 本地助手。"
+  say "已删除本地助手。"
   exit 0
 fi
 
@@ -67,7 +67,7 @@ touch "$DIR/last-update"
 cat > "$HOSTS/$NAME.json" <<EOF
 {
   "name": "$NAME",
-  "description": "Short Video Clipper YouTube helper",
+  "description": "Short Video Clipper helper for YouTube and Bilibili",
   "path": "$DIR/host.pl",
   "type": "stdio",
   "allowed_origins": ["chrome-extension://$ID/"]
@@ -77,5 +77,5 @@ EOF
 "$DIR/ffmpeg" -version > /dev/null || fail "ffmpeg 无法运行。"
 
 say ""
-say "安装完成。回到 Chrome，打开一个 YouTube 视频，点扩展图标即可保存。"
+say "安装完成。回到 Chrome，打开一个 YouTube 或哔哩哔哩视频，点扩展图标即可保存。"
 say "这个窗口可以关闭了。"

@@ -8,24 +8,24 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       .then(id => reply({ok: true, id}), error => reply({ok: false, error: error.message}));
     return true;
   }
-  if (message?.type === 'youtube-save') saveYouTube(message);
-  if (message?.type === 'youtube-cancel') ports[message.id]?.postMessage({cmd: 'cancel'});
-  if (message?.type === 'youtube-seen') ready.then(() => { for (const job of Object.values(jobs)) if (job.state !== 'running') job.seen = true; publish(); });
+  if (message?.type === 'helper-save') saveWithHelper(message);
+  if (message?.type === 'helper-cancel') ports[message.id]?.postMessage({cmd: 'cancel'});
+  if (message?.type === 'helper-seen') ready.then(() => { for (const job of Object.values(jobs)) if (job.state !== 'running') job.seen = true; publish(); });
 });
 
 // Per-site scripts registered by earlier builds are no longer used.
 chrome.runtime.onInstalled.addListener(() => chrome.scripting.unregisterContentScripts().catch(() => {}));
 
-// YouTube videos are saved by the helper on the computer. Its port stays open for the whole
-// download, which also keeps this worker running. Jobs, keyed by video ID, go to session storage
-// for the popup; the toolbar badge shows the progress, then a mark until the popup is opened.
+// YouTube and Bilibili videos are saved by the helper on the computer. Its port stays open for
+// the whole download, which also keeps this worker running. Jobs, keyed by video ID, go to session
+// storage for the popup; the toolbar badge shows the progress, then a mark until the popup is opened.
 const jobs = {}, ports = {};
-const ready = chrome.storage.session.get('youtube').then(({youtube}) => {
-  for (const [id, job] of Object.entries(youtube || {})) jobs[id] = job.state === 'running' ? {...job, state: 'error', code: 'interrupted'} : job;
+const ready = chrome.storage.session.get('helper').then(({helper}) => {
+  for (const [id, job] of Object.entries(helper || {})) jobs[id] = job.state === 'running' ? {...job, state: 'error', code: 'interrupted'} : job;
 });
 
 function publish() {
-  chrome.storage.session.set({youtube: jobs});
+  chrome.storage.session.set({helper: jobs});
   const all = Object.values(jobs), running = all.filter(job => job.state === 'running');
   const text = running.length ? `${running.at(-1).percent}%` : all.some(job => !job.seen && job.state === 'error') ? '!' : all.some(job => !job.seen && job.state === 'done') ? '✓' : '';
   chrome.action.setBadgeBackgroundColor({color: '#066374'});
@@ -33,7 +33,7 @@ function publish() {
 }
 const record = (id, change) => { jobs[id] = {...jobs[id], ...change}; publish(); };
 
-async function saveYouTube({id, url, format, ext, name, parts}) {
+async function saveWithHelper({id, url, format, ext, name, parts}) {
   await ready;
   if (ports[id]) return;
   const port = ports[id] = chrome.runtime.connectNative(ClipCore.HELPER.name), got = {};

@@ -41,6 +41,11 @@
           || (path === '/watch' && u.searchParams.get('v')?.match(/^[\w-]{11}$/)?.[0]);
         if (id) u.href = `https://www.youtube.com/watch?v=${id}`; // one address per video, without the playlist
       }
+      else if (host === 'bilibili.com' || host === 'm.bilibili.com') {
+        platform = 'bilibili';
+        const video = path.match(/^\/video\/(BV[0-9A-Za-z]{10}|av\d+)\/?$/)?.[1], part = Number(u.searchParams.get('p')) || 1;
+        if (video) { id = part > 1 ? `${video}-p${part}` : video; u.href = `https://www.bilibili.com/video/${video}/${part > 1 ? '?p=' + part : ''}`; }
+      }
       if (platform !== 'web') u.hash = '';
       return {platform, id: id || '', reel: reel || '', key: u.href, host: u.hostname};
     } catch { return null; }
@@ -221,10 +226,10 @@
     return found;
   }
 
-  // YouTube sends picture and sound apart; the helper on the computer fetches both with yt-dlp
-  // and joins them. One choice per height up to 1080p, H.264 where offered, each paired with the
-  // main AAC sound track, then the sound alone. Whole files (https) before HLS, which has no size.
-  function youtubeChoices(formats) {
+  // YouTube and Bilibili send picture and sound apart; the helper on the computer fetches both with
+  // yt-dlp and joins them. One choice per height up to 1080p, H.264 where offered, each paired with
+  // the main AAC sound track, then the sound alone. Whole files (https) before HLS, which has no size.
+  function helperChoices(formats) {
     const all = list(formats).filter(f => f && typeof f.format_id === 'string' && f.protocol !== 'mhtml');
     const has = codec => typeof codec === 'string' && codec !== 'none';
     const size = f => number(f.filesize) || number(f.filesize_approx);
@@ -238,7 +243,7 @@
     }
     const choices = [...best.values()].sort((a, b) => b.height - a.height).map(v => {
       const height = number(v.height), joined = has(v.acodec) || !sound;
-      const codec = /^avc1/.test(v.vcodec) ? '' : /^vp0?9/.test(v.vcodec) ? 'VP9' : /^av01/.test(v.vcodec) ? 'AV1' : v.vcodec;
+      const codec = /^avc1/.test(v.vcodec) ? '' : /^vp0?9/.test(v.vcodec) ? 'VP9' : /^av01/.test(v.vcodec) ? 'AV1' : /^(hev1|hvc1)/.test(v.vcodec) ? 'HEVC' : v.vcodec;
       return {
         format: joined ? `${v.format_id}/b[height<=${height}]` : `${v.format_id}+${sound.format_id}/bv*[height<=${height}]+ba/b[height<=${height}]`,
         ext: 'mp4', width: number(v.width), height, fps: number(v.fps), size: joined ? size(v) : size(v) && size(sound) && size(v) + size(sound),
@@ -252,23 +257,23 @@
   }
 
   // yt-dlp's errors, in words a colleague can act on.
-  const YOUTUBE_ERRORS = [
-    [/not a bot/i, 'YouTube 要求验证这台电脑。换一个网络或 VPN 节点后再试。'],
+  const HELPER_ERRORS = [
+    [/not a bot/i, '网站要求验证这台电脑。换一个网络或 VPN 节点后再试。'],
     [/requested format is not available/i, '所选清晰度已不可用，请重新检测。'],
     [/private video/i, '这是私享视频，无法保存。'],
     [/confirm your age|age-restricted|inappropriate for some users/i, '视频有年龄限制，需要登录，目前无法保存。'],
-    [/members[- ]only|join this channel/i, '这是会员专享视频，目前无法保存。'],
+    [/members[- ]only|join this channel|premium member/i, '这是会员专享视频，目前无法保存。'],
     [/live event|is live|premieres? in|live stream/i, '直播和首映无法保存。'],
-    [/video unavailable|not available|has been removed|terminated/i, '视频不可用，可能已删除，或在当前地区无法观看。'],
+    [/video unavailable|not available|has been removed|terminated|geo-restricted/i, '视频不可用，可能已删除，或在当前地区无法观看。'],
     [/no space left|disk full/i, '磁盘空间不足。'],
     [/operation not permitted|permission denied|access is denied/i, '系统不允许本地助手写入「下载」文件夹。'],
-    [/HTTP Error 403/i, 'YouTube 拒绝了下载，请稍后再试。'],
+    [/HTTP Error 403/i, '网站拒绝了下载，请稍后再试。'],
     [/did not get any data blocks|fragment \d+ not found|giving up after/i, '下载中断了，请检查网络或 VPN 后再试。'],
-    [/timed? ?out|unable to connect|getaddrinfo|nodename nor servname|network is unreachable|connection (refused|reset)|remote end closed|ssl/i, '连不上 YouTube，请检查网络或 VPN。']
+    [/timed? ?out|unable to connect|getaddrinfo|nodename nor servname|network is unreachable|connection (refused|reset)|remote end closed|ssl/i, '连不上网站，请检查网络或 VPN。']
   ];
-  function youtubeError(message) {
+  function helperError(message) {
     const text = String(message || '').replace(/^ERROR:\s*(\[[^\]]*\]\s*)?/, '').trim();
-    return YOUTUBE_ERRORS.find(([pattern]) => pattern.test(text))?.[1] || (text ? `出现未识别的问题，请稍后再试。原因：${text.slice(0, 160)}` : '原因未知。');
+    return HELPER_ERRORS.find(([pattern]) => pattern.test(text))?.[1] || (text ? `出现未识别的问题，请稍后再试。原因：${text.slice(0, 160)}` : '原因未知。');
   }
 
   // Headers that some sites' video servers require. Xinpianchang's answer 403 to a plain request
@@ -279,5 +284,5 @@
   // The helper the installer registers with Chrome, and the oldest helper this build works with.
   const HELPER = Object.freeze({name: 'short_video_clipper', version: 2});
 
-  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, linkedInActivity, linkedInSources, youtubeChoices, youtubeError, downloadHeaders, HELPER});
+  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, linkedInActivity, linkedInSources, helperChoices, helperError, downloadHeaders, HELPER});
 })();

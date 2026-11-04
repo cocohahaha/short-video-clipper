@@ -1,6 +1,6 @@
 # Short Video Clipper
 
-Chrome 扩展，把网页上的视频保存为文件。支持 X、LinkedIn、Instagram（含快拍和精选快拍）、TikTok、Pinterest、站酷、YouTube 和普通网页。YouTube 需要另装本地助手，见[下文](#youtube)。
+Chrome 扩展，把网页上的视频保存为文件。支持 X、LinkedIn、Instagram（含快拍和精选快拍）、TikTok、Pinterest、站酷、YouTube、哔哩哔哩和普通网页。YouTube 和哔哩哔哩需要另装本地助手，见[下文](#youtube-和哔哩哔哩)。
 
 ## 安装
 
@@ -15,15 +15,15 @@ Chrome 扩展，把网页上的视频保存为文件。支持 X、LinkedIn、Ins
 1. 让视频出现在屏幕中，播放几秒。
 2. 点工具栏图标，选择视频和质量，点「保存」。
 
-只有页面提供完整视频文件时才能保存。只用分段流（HLS、DASH）、直播或加密播放的视频无法保存。YouTube 例外，由本地助手处理。
+只有页面提供完整视频文件时才能保存。只用分段流（HLS、DASH）、直播或加密播放的视频无法保存。YouTube 和哔哩哔哩例外，由本地助手处理。
 
 Pinterest 需要先点开一个 Pin，首页和画板的瀑布流里不能直接保存。
 
 扩展在 X、LinkedIn、Instagram、TikTok 和 Pinterest 上常驻读取视频地址，在其他网站只在点击图标时读取一次，不上传任何数据。请只保存你有权下载和使用的视频。
 
-## YouTube
+## YouTube 和哔哩哔哩
 
-YouTube 把画面和声音分开传输，扩展自己无法保存。电脑上的本地助手用 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 下载画面和声音，用 ffmpeg 合成一个 MP4，存到「下载」文件夹。每台电脑安装一次。本地助手只登记在 Google Chrome 里，Edge、Arc 等其他浏览器用不了 YouTube 保存。
+YouTube 和哔哩哔哩（B 站）把画面和声音分开传输，扩展自己无法保存。电脑上的本地助手用 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 下载画面和声音，用 ffmpeg 合成一个 MP4，存到「下载」文件夹。每台电脑安装一次。本地助手只登记在 Google Chrome 里，Edge、Arc 等其他浏览器用不了这两个网站的保存。
 
 从 0.7 及更早的版本升级到 0.8：请重新运行一次安装程序。Mac 上旧版安装的 yt-dlp 由 Chrome 启动时无法运行。
 
@@ -45,15 +45,15 @@ Windows：
 
 ### 使用
 
-打开 YouTube 视频页，点工具栏图标，选清晰度，点「保存」。可选的清晰度最高为 1080p，H.264 画面加 AAC 声音；也可以只存声音。下载在后台进行，可以关掉弹窗，工具栏图标上会显示进度，完成后显示 ✓。
+打开 YouTube 或哔哩哔哩的视频页，点工具栏图标，选清晰度，点「保存」。哔哩哔哩的分 P 视频保存当前这一 P。可选的清晰度最高为 1080p，H.264 画面加 AAC 声音；也可以只存声音。下载在后台进行，可以关掉弹窗，工具栏图标上会显示进度，完成后显示 ✓。
 
-直播、首映、私享视频和会员专享视频无法保存。如果提示「YouTube 要求验证这台电脑」，换一个网络或 VPN 节点再试。
+直播、首映、私享视频和会员专享视频无法保存，哔哩哔哩的番剧和大会员内容也无法保存。如果提示「网站要求验证这台电脑」，换一个网络或 VPN 节点再试。
 
 ### 本地助手做什么
 
 - 文件位置：Mac 在 `~/Library/Application Support/Short Video Clipper`，Windows 在 `%LOCALAPPDATA%\Short Video Clipper`。
 - 在 Chrome 中登记为本地程序 `short_video_clipper`，只接受本扩展调用。
-- 每天检查一次 yt-dlp 更新；下载失败时先更新再重试一次。YouTube 经常调整，旧版 yt-dlp 会被拒绝下载。Mac 上新版本先下载到单独的文件夹，核对校验值并试运行成功后才启用。
+- 每天检查一次 yt-dlp 更新；下载失败时先更新再重试一次。网站经常调整，旧版 yt-dlp 会被拒绝下载。Mac 上新版本先下载到单独的文件夹，核对校验值并试运行成功后才启用。
 - 不读取 Chrome 的登录信息，不上传任何数据。
 
 ### 卸载

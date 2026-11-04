@@ -1,5 +1,5 @@
-# Short Video Clipper's helper on Windows. Chrome starts it through host.bat; it saves YouTube
-# videos with yt-dlp and ffmpeg, which the installer puts in the same folder. The messages are
+# Short Video Clipper's helper on Windows. Chrome starts it through host.bat; it saves YouTube and
+# Bilibili videos with yt-dlp and ffmpeg, which the installer puts in the same folder. The messages are
 # those of host.pl: info {url} -> formats; save {url, format, ext, name} -> progress ... done |
 # error, cancel while saving; reveal {file}.
 $ErrorActionPreference = 'Stop'
@@ -164,11 +164,12 @@ function Save-Once($request) {
   $cancelled = Watch-Tool $process {
     param($line)
     if ($line -match '^SVC (\S+) (\d+) (\S+)') {
-      $done = [int64]$Matches[2]
-      $total = if ($Matches[3] -match '^\d+$') { [int64]$Matches[3] } else { 0 }
+      # Taken before the next -match, which replaces $Matches.
+      $format, $done, $total = $Matches[1], [int64]$Matches[2], $Matches[3]
+      $total = if ($total -match '^\d+$') { [int64]$total } else { 0 }
       if (((Get-Date) - $script:sent).TotalSeconds -lt 0.3 -and $done -lt $total) { return }
       $script:sent = Get-Date
-      Send @{type = 'progress'; format = $Matches[1]; downloaded = $done; total = $total}
+      Send @{type = 'progress'; format = $format; downloaded = $done; total = $total}
     } elseif ($line -match '^SVCFILE (.+)') {
       $script:file = $Matches[1]
     } else {

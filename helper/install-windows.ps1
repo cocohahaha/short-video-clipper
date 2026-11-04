@@ -1,5 +1,5 @@
-﻿# Installs the YouTube helper of Short Video Clipper for this Windows user: yt-dlp, ffmpeg, the
-# helper script and its registration with Chrome. Run it through install-windows.cmd.
+﻿# Installs the helper of Short Video Clipper for YouTube and Bilibili for this Windows user: yt-dlp,
+# ffmpeg, the helper script and its registration with Chrome. Run it through install-windows.cmd.
 # Remove it all again with: install-windows.cmd uninstall
 param([string]$Action = '')
 $ErrorActionPreference = 'Stop'
@@ -16,7 +16,7 @@ function Fail([string]$text) { Write-Host "安装没有完成：$text"; exit 1 }
 if ($Action -eq 'uninstall') {
   Remove-Item -LiteralPath $Dir -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item -Path $Key -Recurse -Force -ErrorAction SilentlyContinue
-  Write-Host '已删除 YouTube 本地助手。'
+  Write-Host '已删除本地助手。'
   exit 0
 }
 if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'host.ps1'))) { Fail '请在扩展文件夹的 helper 里运行本程序。' }
@@ -51,7 +51,7 @@ try {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'host.ps1'), (Join-Path $PSScriptRoot 'host.bat') -Destination $Dir -Force
   Get-ChildItem -LiteralPath $Dir | Unblock-File
   Set-Content -LiteralPath (Join-Path $Dir 'last-update') ''
-  $manifest = ConvertTo-Json @{name = $Name; description = 'Short Video Clipper YouTube helper'; path = (Join-Path $Dir 'host.bat'); type = 'stdio'; allowed_origins = @("chrome-extension://$Id/")}
+  $manifest = ConvertTo-Json @{name = $Name; description = 'Short Video Clipper helper for YouTube and Bilibili'; path = (Join-Path $Dir 'host.bat'); type = 'stdio'; allowed_origins = @("chrome-extension://$Id/")}
   [IO.File]::WriteAllText((Join-Path $Dir "$Name.json"), $manifest)
   New-Item -Path $Key -Force | Out-Null
   Set-Item -Path $Key -Value (Join-Path $Dir "$Name.json")
@@ -66,5 +66,5 @@ try {
 }
 
 Write-Host ''
-Write-Host '安装完成。回到 Chrome，打开一个 YouTube 视频，点扩展图标即可保存。'
+Write-Host '安装完成。回到 Chrome，打开一个 YouTube 或哔哩哔哩视频，点扩展图标即可保存。'
 Write-Host '这个窗口可以关闭了。'
