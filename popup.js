@@ -111,7 +111,8 @@ async function pageVideos(tab, info) {
   const page = await chrome.tabs.sendMessage(tab.id, {type: 'snapshot'});
   const media = [...page.media, ...(await Promise.all(page.missing.map(linkedInPublic))).flat()];
   const prefix = [page.platform === 'web' ? page.host : page.platform, page.reel?.replace(':', '-')].filter(Boolean).join('-');
-  videos = media.map((m, i) => ({...m, name: `${prefix}-${m.owner || page.id || 'video'}${media.length > 1 && !m.owner ? '-' + (i + 1) : ''}`}));
+  const headers = C.downloadHeaders(info.host);
+  videos = media.map((m, i) => ({...m, name: `${prefix}-${m.owner || page.id || 'video'}${media.length > 1 && !m.owner ? '-' + (i + 1) : ''}`, ...(headers && {headers})}));
   if (!videos.length) throw Error('没有找到可保存的视频文件。请让视频出现在屏幕中并播放几秒，再重新检测。分段流、直播和加密视频无法保存。');
   return videos.length > 1 ? `找到 ${videos.length} 个视频，按页面顺序排列。` : '找到 1 个视频。';
 }
@@ -127,7 +128,7 @@ $('form').addEventListener('submit', async event => {
   localStorage.saveAs = $('saveAs').checked ? 'yes' : 'no';
   $('save').disabled = true;
   try {
-    const result = await chrome.runtime.sendMessage({type: 'download', url: v.url, filename: filename($('filename').value, chosen().name, v.ext), saveAs: $('saveAs').checked});
+    const result = await chrome.runtime.sendMessage({type: 'download', url: v.url, filename: filename($('filename').value, chosen().name, v.ext), saveAs: $('saveAs').checked, headers: chosen().headers});
     if (!result?.ok) throw Error(result?.error);
     say('已开始下载。');
     chrome.downloads.onChanged.addListener(delta => {

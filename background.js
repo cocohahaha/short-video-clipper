@@ -4,7 +4,7 @@ importScripts('core.js');
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.url !== chrome.runtime.getURL('popup.html')) return;
   if (message?.type === 'download') {
-    chrome.downloads.download({url: message.url, filename: message.filename, saveAs: message.saveAs, conflictAction: 'uniquify'})
+    chrome.downloads.download({url: message.url, filename: message.filename, saveAs: message.saveAs, conflictAction: 'uniquify', ...(message.headers && {headers: message.headers})})
       .then(id => reply({ok: true, id}), error => reply({ok: false, error: error.message}));
     return true;
   }

@@ -271,8 +271,13 @@
     return YOUTUBE_ERRORS.find(([pattern]) => pattern.test(text))?.[1] || (text ? `出现未识别的问题，请稍后再试。原因：${text.slice(0, 160)}` : '原因未知。');
   }
 
+  // Headers that some sites' video servers require. Xinpianchang's answer 403 to a plain request
+  // (yt-dlp, extractor/xinpianchang.py: "Server returns 403 without the Range header").
+  const DOWNLOAD_HEADERS = [[/(^|\.)xinpianchang\.com$/, [{name: 'Range', value: 'bytes=0-'}]]];
+  const downloadHeaders = pageHost => DOWNLOAD_HEADERS.find(([host]) => host.test(pageHost || ''))?.[1];
+
   // The helper the installer registers with Chrome, and the oldest helper this build works with.
   const HELPER = Object.freeze({name: 'short_video_clipper', version: 2});
 
-  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, linkedInActivity, linkedInSources, youtubeChoices, youtubeError, HELPER});
+  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, linkedInActivity, linkedInSources, youtubeChoices, youtubeError, downloadHeaders, HELPER});
 })();

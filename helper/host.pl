@@ -151,6 +151,9 @@ sub replace {
   remove_tree($new);
   ($code) = capture(300, '/usr/bin/ditto', '-x', '-k', "$work/yt-dlp.zip", $new);
   capture(60, '/usr/bin/xattr', '-dr', 'com.apple.quarantine', $new) unless $code;
+  # Run nothing that still carries the flag: macOS would tell the user the file is damaged.
+  my (undef, $flags) = $code ? () : capture(60, '/usr/bin/xattr', '-r', '-l', $new);
+  $code ||= grep { /: com\.apple\.quarantine:/ } @{$flags // []};
   ($code) = capture(60, "$new/yt-dlp_macos", '--version') unless $code;
   if ($code) { remove_tree($new); return 0 }
   open(my $fh, '>', "$work/sum") or return 0;
