@@ -1,6 +1,6 @@
 # Short Video Clipper
 
-Chrome 扩展，把网页上的视频保存为文件。支持 X、LinkedIn、Instagram（含快拍和精选快拍）、TikTok、YouTube 和普通网页。YouTube 需要另装本地助手，见[下文](#youtube)。
+Chrome 扩展，把网页上的视频保存为文件。支持 X、LinkedIn、Instagram（含快拍和精选快拍）、TikTok、Pinterest、站酷、YouTube 和普通网页。YouTube 需要另装本地助手，见[下文](#youtube)。
 
 ## 安装
 
@@ -17,7 +17,9 @@ Chrome 扩展，把网页上的视频保存为文件。支持 X、LinkedIn、Ins
 
 只有页面提供完整视频文件时才能保存。只用分段流（HLS、DASH）、直播或加密播放的视频无法保存。YouTube 例外，由本地助手处理。
 
-扩展在上述四个平台常驻读取视频地址，在其他网站只在点击图标时读取一次，不上传任何数据。请只保存你有权下载和使用的视频。
+Pinterest 需要先点开一个 Pin，首页和画板的瀑布流里不能直接保存。
+
+扩展在 X、LinkedIn、Instagram、TikTok 和 Pinterest 上常驻读取视频地址，在其他网站只在点击图标时读取一次，不上传任何数据。请只保存你有权下载和使用的视频。
 
 ## YouTube
 

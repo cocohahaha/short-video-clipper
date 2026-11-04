@@ -88,7 +88,7 @@ async function scan() {
     const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
     const info = C.pageInfo(tab?.url || '');
     if (!info) throw Error('此页面不支持，请在普通网页上使用。');
-    const found = info.platform === 'youtube' ? await youtube(info) : await pageVideos(tab);
+    const found = info.platform === 'youtube' ? await youtube(info) : await pageVideos(tab, info);
     $('media').replaceChildren(...videos.map((v, i) => new Option(`视频 ${i + 1}`, i)));
     $('mediaRow').hidden = videos.length < 2;
     showVideo();
@@ -103,8 +103,9 @@ async function scan() {
 }
 
 // Everywhere else the page's own data and players name the files.
-async function pageVideos(tab) {
-  // On the four platforms page.js is already running from page load; elsewhere it starts now.
+async function pageVideos(tab, info) {
+  if (info.platform === 'pinterest' && !info.id) throw Error('请先点开一个视频 Pin。');
+  // On the five platforms page.js is already running from page load; elsewhere it starts now.
   await chrome.scripting.executeScript({target: {tabId: tab.id}, world: 'MAIN', files: ['core.js', 'page.js']});
   await chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['core.js', 'content.js']});
   const page = await chrome.tabs.sendMessage(tab.id, {type: 'snapshot'});

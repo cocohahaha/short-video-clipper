@@ -6,7 +6,9 @@
   const CDN = {
     instagram: ['cdninstagram.com', 'fbcdn.net'],
     tiktok: ['tiktokcdn.com', 'tiktokcdn-us.com', 'tiktokcdn-eu.com', 'tiktokv.com', 'tiktok.com', 'byteoversea.com', 'ibytedtos.com', 'bytefcdn-oversea.com', 'muscdn.com', 'akamaized.net'],
-    linkedin: ['licdn.com']
+    linkedin: ['licdn.com'],
+    pinterest: ['pinimg.com'],
+    zcool: ['zcool.cn']
   };
   const under = (host, domain) => host === domain || host.endsWith('.' + domain);
   const mimeOf = value => typeof value === 'string' ? value.split(';')[0].trim().toLowerCase() : '';
@@ -31,6 +33,8 @@
       }
       else if (host === 'tiktok.com') { platform = 'tiktok'; id = path.match(/^\/@[^/]+\/video\/(\d+)/)?.[1]; }
       else if (host === 'linkedin.com') { platform = 'linkedin'; id = path.match(/^\/feed\/update\/urn:li:activity:(\d+)/)?.[1] || path.match(/^\/posts\/[^/]+-activity-(\d+)/)?.[1]; }
+      else if (/(^|\.)pinterest\.[a-z.]{2,6}$/.test(host)) { platform = 'pinterest'; id = path.match(/^\/pin\/(?:[\w-]+--)?(\d+)/)?.[1]; }
+      else if (host === 'zcool.com.cn') { platform = 'zcool'; id = path.match(/^\/work\/([\w=]+)\.html$/)?.[1]; }
       else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be') {
         platform = 'youtube';
         id = (host === 'youtu.be' ? path.match(/^\/([\w-]{11})$/) : path.match(/^\/(?:shorts|live|embed)\/([\w-]{11})\/?$/))?.[1]
@@ -154,11 +158,48 @@
     return found;
   }
 
-  // Videos in page JSON (X, Instagram, TikTok). On a single-post page, only that post's videos.
+  // A pin's files sit under the node whose id, or GraphQL entityId, is the pin. Each video comes
+  // in several MP4 encodings of one size, plus HLS: the 720p file is the best, then _720w, then
+  // _t4 down to _t1. Story pins hold one video per page, in page order.
+  function extractPinterest(data, id) {
+    const found = new Map(), tier = url => /\/720p\//.test(url) ? 10 : /_720w\.mp4/.test(url) ? 9 : Number(url.match(/_t(\d)\.mp4/)?.[1] || 0);
+    function collect(node, depth) {
+      if (!node || typeof node !== 'object' || depth > 40) return;
+      const video = typeof node.url === 'string' && node.url.match(/\/([0-9a-f]{32})(?:_\w+)?\.mp4/)?.[1];
+      if (video) found.set(video, [...found.get(video) || [], node]);
+      for (const child of Object.values(node)) collect(child, depth + 1);
+    }
+    visit(data, node => { if ([node.id, node.entityId].some(value => value != null && String(value) === id)) collect(node, 0); });
+    return [...found].map(([video, files]) => {
+      const best = new Map();
+      for (const f of files.sort((a, b) => tier(b.url) - tier(a.url))) {
+        if (!best.has(`${f.width}x${f.height}`)) best.set(`${f.width}x${f.height}`, {url: f.url, width: f.width, height: f.height, type: 'video/mp4'});
+      }
+      return {key: `pinterest:${video}`, variants: variants([...best.values()], 'pinterest')};
+    }).filter(m => m.variants.length);
+  }
+
+  // Zcool: the work's productVideos, in the page's Next.js data. After in-site navigation that
+  // data still describes the first page, so the work's ID must match.
+  function extractZcool(data, id) {
+    const found = [];
+    visit(data, node => {
+      if (node.id !== id || !Array.isArray(node.productVideos)) return;
+      node.productVideos.slice(0, 50).forEach((v, i) => {
+        const vv = variants([{url: v?.url, type: 'video/mp4', width: v?.width, height: v?.height}], 'zcool');
+        if (vv.length) found.push({key: `zcool:${v.videoId || i}`, variants: vv});
+      });
+    });
+    return found;
+  }
+
+  // Videos in page JSON (X, Instagram, TikTok, Pinterest, Zcool). On a single-post page, only that post's videos.
   function extract(data, info) {
     if (info.platform === 'x') return extractX(data).filter(m => !info.id || m.owner === info.id);
     if (info.platform === 'instagram' && (info.id || info.reel)) return extractInstagram(data, info);
     if (info.platform === 'tiktok' && info.id) return extractTikTok(data, info.id);
+    if (info.platform === 'pinterest' && info.id) return extractPinterest(data, info.id);
+    if (info.platform === 'zcool' && info.id) return extractZcool(data, info.id);
     return [];
   }
 

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Short Video Clipper",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "保存网页上的视频文件。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4vy9ITKF2ViSmthh9gmwBSHYpDW4+E2lSFClB/IWgvgW3x/Y7L0sbVGHIiALVEh1Qjt6Yi5ueJIQZggtHawg3ZWAs+OYqZrz9NKtuqy7dlgaO667iuoOYwP84OI8dy5bUIAKQ9F+ijgiIMWS9uBg2NlnAWWvT94BjQmtpS/G+VGnxLRNQNe7x7mY0Lt/OLKiTmpgzZZ24C8JeIC2dIFibjJ/NQ/isUzvYODnmJ1tjYEcE2ErJ/PDi54uIStOwU78SLMFo98QdK9gpvU1+96bsEriwbX3qEyUmL7NGOnsZzJXkq+tOXNyqar64qFR2XjY5TUVUs3Dtil0mhieTKpMSQIDAQAB",
   "minimum_chrome_version": "111",
@@ -11,7 +11,8 @@
     "https://twitter.com/*",
     "https://www.instagram.com/*",
     "https://www.tiktok.com/*",
-    "https://www.linkedin.com/*"
+    "https://www.linkedin.com/*",
+    "https://*.pinterest.com/*"
   ],
   "background": {"service_worker": "background.js"},
   "action": {
@@ -22,7 +23,7 @@
   "icons": {"16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png"},
   "content_scripts": [
     {
-      "matches": ["https://x.com/*", "https://twitter.com/*", "https://www.instagram.com/*", "https://www.tiktok.com/*", "https://www.linkedin.com/*"],
+      "matches": ["https://x.com/*", "https://twitter.com/*", "https://www.instagram.com/*", "https://www.tiktok.com/*", "https://www.linkedin.com/*", "https://*.pinterest.com/*"],
       "js": ["core.js", "page.js"],
       "run_at": "document_start",
       "world": "MAIN"

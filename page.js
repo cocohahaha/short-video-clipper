@@ -4,8 +4,9 @@
   const C = globalThis.ClipCore, start = C?.pageInfo(location.href);
   if (!start || start.platform === 'web' || globalThis.__clipPage) return;
   globalThis.__clipPage = true;
-  const LIMIT = 5 * 1024 * 1024, KEEP = 20 * 1024 * 1024, VIDEO = /video_versions|video_url|video_info|playAddr|play_addr/;
-  const API = {x: ['x.com', 'twitter.com'], instagram: ['instagram.com'], tiktok: ['tiktok.com']};
+  const LIMIT = 5 * 1024 * 1024, KEEP = 20 * 1024 * 1024, VIDEO = /video_versions|video_url|video_info|playAddr|play_addr|video_list|videoList|productVideos/;
+  const API = {x: ['x.com', 'twitter.com'], instagram: ['instagram.com'], tiktok: ['tiktok.com'], pinterest: [location.hostname.replace(/^www\./, '')], zcool: ['zcool.com.cn']};
+  const RELAY = '__PWS_RELAY_REGISTER_COMPLETED_REQUEST__(';
   // Responses that mention video, oldest first. Sites load posts and stories before they open,
   // so responses are kept across in-site navigation and searched when the popup asks.
   const kept = [];
@@ -24,7 +25,7 @@
     } catch { return false; }
   }
 
-  // X, Instagram and TikTok deliver video addresses in their own JSON responses.
+  // X, Instagram, TikTok and Pinterest deliver video addresses in their own JSON responses.
   if (API[start.platform]) {
     const pageFetch = window.fetch;
     window.fetch = function (...args) {
@@ -70,8 +71,15 @@
     let media = [];
     if (info.platform === 'linkedin') media = linkedInPlayers();
     else {
-      // Instagram and TikTok embed the first page's data in the HTML; later responses win.
+      // Instagram, TikTok and Zcool embed the first page's data in the HTML, Pinterest as calls of
+      // __PWS_RELAY_REGISTER_COMPLETED_REQUEST__("<request>", <response>). Later responses win.
       const embedded = info.platform === 'x' ? [] : [...document.querySelectorAll('script[type="application/json"], script[type="application/ld+json"]')].slice(0, 100).map(s => s.textContent);
+      if (info.platform === 'pinterest') {
+        for (const script of [...document.scripts].slice(0, 300)) {
+          const at = script.textContent.indexOf(RELAY);
+          if (at >= 0) embedded.push(script.textContent.slice(at + RELAY.length).replace(/^"[^"]*",\s*/, '').replace(/\)[;\s]*$/, ''));
+        }
+      }
       const found = new Map();
       for (const text of [...embedded.filter(text => VIDEO.test(text)), ...kept]) {
         try { for (const m of C.extract(JSON.parse(text.replace(/^for \(;;\);/, '')), info)) found.set(m.key, m); } catch {}
