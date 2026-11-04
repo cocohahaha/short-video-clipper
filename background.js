@@ -28,7 +28,7 @@ function publish() {
   chrome.storage.session.set({youtube: jobs});
   const all = Object.values(jobs), running = all.filter(job => job.state === 'running');
   const text = running.length ? `${running.at(-1).percent}%` : all.some(job => !job.seen && job.state === 'error') ? '!' : all.some(job => !job.seen && job.state === 'done') ? '✓' : '';
-  chrome.action.setBadgeBackgroundColor({color: '#275d84'});
+  chrome.action.setBadgeBackgroundColor({color: '#066374'});
   chrome.action.setBadgeText({text});
 }
 const record = (id, change) => { jobs[id] = {...jobs[id], ...change}; publish(); };
