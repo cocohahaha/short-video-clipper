@@ -25,6 +25,15 @@
     } catch { return false; }
   }
 
+  // X writes the first page's posts into inline scripts that remove themselves once run. The removed
+  // elements keep their text; the newest are kept.
+  const scripts = [];
+  if (start.platform === 'x') {
+    new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) if (node.nodeName === 'SCRIPT' && scripts.push(node) > 300) scripts.shift();
+    }).observe(document, {childList: true, subtree: true});
+  }
+
   // X, Instagram, TikTok and Pinterest deliver video addresses in their own JSON responses.
   if (API[start.platform]) {
     const pageFetch = window.fetch;
@@ -73,7 +82,9 @@
     else {
       // Instagram, TikTok and Zcool embed the first page's data in the HTML, Pinterest as calls of
       // __PWS_RELAY_REGISTER_COMPLETED_REQUEST__("<request>", <response>). Later responses win.
-      const embedded = info.platform === 'x' ? [] : [...document.querySelectorAll('script[type="application/json"], script[type="application/ld+json"]')].slice(0, 100).map(s => s.textContent);
+      const embedded = info.platform === 'x'
+        ? [...new Set([...scripts, ...document.scripts])].map(s => s.textContent).filter(text => text.length < LIMIT && VIDEO.test(text)).flatMap(C.scriptJSON)
+        : [...document.querySelectorAll('script[type="application/json"], script[type="application/ld+json"]')].slice(0, 100).map(s => s.textContent);
       if (info.platform === 'pinterest') {
         for (const script of [...document.scripts].slice(0, 300)) {
           const at = script.textContent.indexOf(RELAY);

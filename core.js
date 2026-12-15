@@ -108,8 +108,9 @@
     const found = new Map();
     visit(data, node => {
       const owner = String(node.rest_id || node.id_str || ''), legacy = node.legacy || node;
-      const media = legacy.extended_entities?.media || legacy.entities?.media;
-      if (!/^\d+$/.test(owner) || !Array.isArray(media)) return;
+      // Since 2026-12 X lists a post's media in media_entities2, beside a legacy that keeps only links.
+      const media = [legacy.extended_entities?.media, node.media_entities2, legacy.entities?.media].find(m => Array.isArray(m) && m.some(x => x?.video_info));
+      if (!/^\d+$/.test(owner) || !media) return;
       media.slice(0, 16).forEach((m, i) => {
         if (!m?.video_info || !['video', 'animated_gif'].includes(m.type)) return;
         const key = `x:${owner}:${m.media_key || m.id_str || i}`;
@@ -242,6 +243,23 @@
     return found;
   }
 
+  // X's web app (2026-12) writes the first page's data into inline scripts, as JavaScript strings
+  // that hold JSON: {kind:0,value:"{\"data\":…}"}. The JSON texts in such a script, decoded.
+  const ESCAPES = {n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0', '\n': '', '\r': '', '\u2028': '', '\u2029': ''};
+  function scriptJSON(text) {
+    const found = [], literal = /"((?:[^"\\]+|\\[\s\S])*)"/y;
+    if (typeof text !== 'string') return found;
+    for (let at = text.indexOf('"{\\"'); at >= 0 && found.length < 50; at = text.indexOf('"{\\"', at + 1)) {
+      literal.lastIndex = at;
+      const m = literal.exec(text);
+      if (!m) continue;
+      try { found.push(m[1].replace(/\\(x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]{1,6}\}|u[0-9a-fA-F]{4}|[\s\S])/g, (all, c) =>
+        c.length > 1 ? String.fromCodePoint(parseInt(c.replace(/^[xu]\{?|\}$/g, ''), 16)) : c in ESCAPES ? ESCAPES[c] : c)); } catch {} // a code point beyond Unicode
+      at = literal.lastIndex - 1;
+    }
+    return found;
+  }
+
   // Videos in page JSON (X, Instagram, TikTok, Pinterest, Zcool, Xiaohongshu). On a single-post page, only that post's videos.
   function extract(data, info) {
     if (info.platform === 'x') return extractX(data).filter(m => !info.id || m.owner === info.id);
@@ -328,10 +346,10 @@
 
   // This build, as manifest.json names it. page.js stays in a tab across updates; a newer build's
   // page.js takes over from an older one.
-  const BUILD = '0.11.1';
+  const BUILD = '0.12.0';
 
   // The helper the installer registers with Chrome, and the oldest helper this build works with.
   const HELPER = Object.freeze({name: 'short_video_clipper', version: 2});
 
-  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, linkedInActivity, linkedInSources, helperChoices, helperError, downloadHeaders, BUILD, HELPER});
+  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, scriptJSON, linkedInActivity, linkedInSources, helperChoices, helperError, downloadHeaders, BUILD, HELPER});
 })();
