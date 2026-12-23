@@ -6,9 +6,10 @@
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-<h1>保存视频</h1>
+<h1>保存视频和图片</h1>
 <p id="status" role="status">正在检测…</p>
 <form id="form" hidden>
+  <fieldset id="thumbs" aria-label="内容" hidden></fieldset>
   <label id="mediaRow">内容<select id="media"></select></label>
   <label>质量<select id="quality"></select></label>
   <label>文件名<span class="name"><input id="filename" maxlength="100" autocomplete="off" spellcheck="false"><span id="ext">.mp4</span></span></label>

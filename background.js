@@ -3,15 +3,39 @@ importScripts('core.js');
 // Downloads start here rather than in the popup, which closes as soon as a Save As dialog opens.
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.url !== chrome.runtime.getURL('popup.html')) return;
-  if (message?.type === 'download') {
-    chrome.downloads.download({url: message.url, filename: message.filename, saveAs: message.saveAs, conflictAction: 'uniquify', ...(message.headers && {headers: message.headers})})
-      .then(id => reply({ok: true, id}), error => reply({ok: false, error: error.message}));
+  if (message?.type === 'download') { download(message).then(reply); return true; }
+  if (message?.type === 'picture') {
+    const lane = turn++ % lanes.length, saving = lanes[lane].then(() => savePicture(message));
+    lanes[lane] = saving.catch(() => {});
+    saving.then(reply, error => reply({ok: false, error: error.message}));
     return true;
   }
   if (message?.type === 'helper-save') saveWithHelper(message);
   if (message?.type === 'helper-cancel') ports[message.id]?.postMessage({cmd: 'cancel'});
   if (message?.type === 'helper-seen') ready.then(() => { for (const job of Object.values(jobs)) if (job.state !== 'running') job.seen = true; publish(); });
 });
+
+const download = ({url, filename, saveAs, headers}) =>
+  chrome.downloads.download({url, filename, saveAs, conflictAction: 'uniquify', ...(headers && {headers})})
+    .then(id => ({ok: true, id}), error => ({ok: false, error: error.message}));
+
+// Pictures of ordinary pages, three at a time, also after the popup has closed. The page fetches
+// each: shops' servers may refuse a request that does not come from their own page, and the answer
+// tells the real format. A version the server refuses gives way to the next; one the page may show
+// but not read goes to Chrome's own download.
+const lanes = Array(3).fill(Promise.resolve());
+let turn = 0;
+async function savePicture({tab, versions, name, saveAs}) {
+  const awake = setInterval(chrome.runtime.getPlatformInfo, 20000); // a worker without events stops after 30 s
+  try {
+    for (const [version, v] of versions.entries()) {
+      const got = await chrome.tabs.sendMessage(tab, {type: 'picture', url: v.url}).catch(() => ({blocked: true}));
+      if (got?.ok) return {...await download({url: got.data, filename: `${name}.${got.ext}`, saveAs}), version};
+      if (got?.blocked) return {...await download({url: v.url, filename: `${name}.${v.ext || 'jpg'}`, saveAs}), version};
+    }
+    return {ok: false, error: 'SERVER_FORBIDDEN'};
+  } finally { clearInterval(awake); }
+}
 
 // Per-site scripts registered by earlier builds are no longer used.
 chrome.runtime.onInstalled.addListener(() => chrome.scripting.unregisterContentScripts().catch(() => {}));

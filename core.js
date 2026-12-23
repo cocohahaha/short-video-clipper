@@ -344,12 +344,109 @@
   const DOWNLOAD_HEADERS = [[/(^|\.)xinpianchang\.com$/, [{name: 'Range', value: 'bytes=0-'}]]];
   const downloadHeaders = pageHost => DOWNLOAD_HEADERS.find(([host]) => host.test(pageHost || ''))?.[1];
 
+  // Pictures of any other page, for shops above all. A page lists each one in several sizes
+  // (srcset, <picture>, lazy-loading attributes); those files together are one picture.
+  const PICTURE_EXTS = {'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif', 'image/heic': 'heic', 'image/tiff': 'tif'};
+  const pictureExt = type => PICTURE_EXTS[mimeOf(type)] || '';
+
+  // Addresses may hold commas (Dior: crop=0,0,4000,5000), so a comma ends one only before a space.
+  function srcset(value) {
+    const found = [], entry = /[\s,]*([^\s,]\S*)([^,]*)/y;
+    if (typeof value !== 'string') return found;
+    for (let m; found.length < 100 && (m = entry.exec(value));) {
+      const url = m[1].replace(/,+$/, '');
+      if (url !== m[1]) entry.lastIndex -= m[2].length; // no descriptor: what follows is the next address
+      const size = url === m[1] ? m[2].match(/([\d.]+)([wx])/) : null;
+      found.push({url, width: size?.[2] === 'w' ? number(size[1]) : 0, density: size?.[2] === 'x' ? Number(size[1]) || 1 : 1});
+    }
+    return found;
+  }
+
+  // Dior, Louis Vuitton, Hermès, Tiffany and others serve pictures through Adobe Scene7: one address
+  // per picture, /is/image/<company>/<name>, with size and format in the query. scl=1 is the full
+  // size, bfc=off stops the automatic WebP or AVIF, req=props answers with the size (2026-12-23).
+  const SCENE7 = /\/is\/image\/[^/]+\/./, FULL = '?scl=1&fmt=jpeg&qlt=95&bfc=off';
+
+  function pictureURL(value) {
+    if (typeof value !== 'string' || value.length > 8192) return null;
+    let u;
+    try { u = new URL(value); } catch { return null; }
+    return /^https?:$/.test(u.protocol) && !u.username && !u.password && !/\.(svg|gif|ico)$/i.test(u.pathname) ? u : null;
+  }
+  // The size an address names. Only a pair like 2400x3000, or Scene7's own two, gives a height.
+  function pictureSize(u) {
+    const query = names => number(u.search.match(new RegExp(`[?&](?:${names})=(\\d{2,5})(?=&|$)`, 'i'))?.[1]);
+    const width = query('wid|width|w|sw|imwidth');
+    if (width) return {width, height: SCENE7.test(u.pathname) ? query('hei') : 0};
+    const pair = u.pathname.match(/[._/-](\d{3,4})(x|\.)(\d{3,4})(?=[._/-]|$)/i);
+    return {width: number(pair?.[1]), height: pair?.[2].toLowerCase() === 'x' ? number(pair[3]) : 0};
+  }
+  // One name for all sizes of a picture: its file name, or the whole path when that says little.
+  function pictureKey(u) {
+    let path = u.pathname.replace(/\/_jcr_content\/.*/, '');
+    try { path = decodeURIComponent(path); } catch {}
+    path = path.replace(/\.\w{2,5}$/, '').replace(/([-_]\d{2,4}x\d{0,4}|@\dx)$/i, '');
+    const name = path.split('/').pop();
+    return name.length >= 10 && /\d/.test(name) ? name : u.host + path;
+  }
+
+  // One picture from its listed files, best first. On Scene7 the full size leads; its `probe`
+  // address tells whether the server gives it, and how large it is.
+  function picture(raw) {
+    const files = new Map();
+    let key = '';
+    for (const c of list(raw).slice(0, 300)) {
+      const u = pictureURL(c?.url);
+      if (!u || files.has(u.href)) continue;
+      const named = pictureSize(u), ext = u.pathname.toLowerCase().match(/\.(jpe?g|png|webp|avif|heic|tiff?)$/)?.[1].replace('jpeg', 'jpg') || '';
+      const width = named.width || number(c.width);
+      key = key || pictureKey(u);
+      files.set(u.href, {url: u.href, ext, width, height: named.width ? named.height : number(c.height), rank: width || Number(c.density) || 1});
+    }
+    const sorted = [...files.values()].sort((a, b) => b.rank - a.rank || (b.ext === 'jpg') - (a.ext === 'jpg'));
+    if (!sorted.length) return null;
+    const plain = ({url, ext, width, height}, note = '') => ({url, ext, type: '', bitrate: 0, width, height, note});
+    const small = [...sorted].reverse().find(f => f.width >= 120) || sorted.at(-1);
+    const best = sorted[0], u = new URL(best.url);
+    if (SCENE7.test(u.pathname)) {
+      const query = u.search.replace(/^\?/, '').split('&').filter(part => part && !/^(bfc|fmt|qlt)=/.test(part));
+      const full = u.origin + u.pathname + FULL;
+      return {key, thumb: small.url, probe: full + '&req=props,text', variants: [
+        plain({url: full, ext: 'jpg', width: 0, height: 0}, '原尺寸'),
+        plain({...best, url: `${u.origin}${u.pathname}?${[...query, 'fmt=jpeg', 'qlt=95', 'bfc=off'].join('&')}`, ext: 'jpg'}, '网页上的尺寸'),
+        plain(best, '网页上的文件')]};
+    }
+    const widths = new Set();
+    return {key, thumb: small.url, variants: sorted.filter(f => !widths.has(f.rank) && widths.add(f.rank)).slice(0, 5).map(f => plain(f))};
+  }
+  // Scene7's answer to `probe`.
+  function pictureProps(text) {
+    const side = name => number(String(text).match(new RegExp(`^image\\.${name}=(\\d+)`, 'm'))?.[1]);
+    return side('width') && side('height') ? {width: side('width'), height: side('height')} : null;
+  }
+
+  // A shop's picture names carry the product's code, which also ends the page's address:
+  // /products/013C501F1581_C080 and 013C501F1581C080_SBG_E01. Hermès puts an H before it in addresses.
+  const squeeze = value => { try { value = decodeURIComponent(value); } catch {} return String(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+  function productCodes(values) {
+    const codes = new Set();
+    for (const value of values) {
+      const part = String(value ?? '').replace(/\.html?$/i, '');
+      for (const code of [squeeze(part), squeeze(part.split('-').pop())]) if (/\d/.test(code) && code.length >= 5 && code.length <= 40) codes.add(code);
+    }
+    for (const code of [...codes]) if (/^[A-Z]/.test(code) && code.length >= 9) codes.add(code.slice(1));
+    return [...codes];
+  }
+  const pageCodes = href => { try { return productCodes(new URL(href).pathname.split('/').filter(Boolean).slice(-2)); } catch { return []; } };
+  const codeIn = (url, codes) => { const u = pictureURL(url), path = u ? squeeze(u.pathname) : ''; return codes.find(code => path.includes(code)) || ''; };
+
   // This build, as manifest.json names it. page.js stays in a tab across updates; a newer build's
   // page.js takes over from an older one.
-  const BUILD = '0.12.0';
+  const BUILD = '0.13.0';
 
   // The helper the installer registers with Chrome, and the oldest helper this build works with.
   const HELPER = Object.freeze({name: 'short_video_clipper', version: 2});
 
-  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, scriptJSON, linkedInActivity, linkedInSources, helperChoices, helperError, downloadHeaders, BUILD, HELPER});
+  globalThis.ClipCore = Object.freeze({pageInfo, variants, extract, scriptJSON, linkedInActivity, linkedInSources, helperChoices, helperError, downloadHeaders,
+    srcset, picture, pictureExt, pictureProps, productCodes, pageCodes, codeIn, BUILD, HELPER});
 })();
